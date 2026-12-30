@@ -15,6 +15,20 @@
       "when": 1798624581861,
       "tag": "0001_eminent_beyonder",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798628997859,
+      "tag": "0002_white_exiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798629661565,
+      "tag": "0003_sloppy_sphinx",
+      "breakpoints": true
     }
   ]
 }

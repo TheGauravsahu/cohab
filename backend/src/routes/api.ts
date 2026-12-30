@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
+import type { MiddlewareHandler } from 'hono';
 import { backendEnv } from '../config/env.js';
 import { checkDatabaseHealth } from '../infrastructure/database/client.js';
 import {
@@ -30,8 +31,12 @@ import {
   listRoomDutySwaps,
   reassignDutyAssignment,
   removeDutyAssignment,
-  swapDutyAssignment,
 } from '../modules/duties/services/duty-service.js';
+import {
+  listMyPendingDutySwapRequests,
+  requestRoomDutySwap,
+  respondToRoomDutySwap,
+} from '../modules/duties/services/swap-request-service.js';
 import {
   createRoomExpense,
   getRoomExpensesOverview,
@@ -41,6 +46,28 @@ import {
   getDashboardSummary,
   getRoomOverview,
 } from '../modules/rooms/services/room-service.js';
+import {
+  loginSuperAdmin,
+  revokeSuperAdminSession,
+} from '../modules/super-admin/services/admin-auth-service.js';
+import {
+  cancelDutyAsSuperAdmin,
+  reassignDutyAsSuperAdmin,
+} from '../modules/super-admin/services/admin-duty-service.js';
+import {
+  createAdminRow,
+  deleteAdminRow,
+  listAdminRows,
+  listAdminTables,
+  listSuperAdminAudit,
+  previewAdminTableReset,
+  resetAdminTable,
+  updateAdminRow,
+} from '../modules/super-admin/services/admin-table-service.js';
+import {
+  requireSuperAdmin,
+  SUPER_ADMIN_COOKIE_NAME,
+} from '../modules/super-admin/server/admin-middleware.js';
 import { recordSettlement } from '../modules/settlements/services/settlement-service.js';
 import { AppError } from '../shared/types/errors.js';
 import {
@@ -54,6 +81,7 @@ import {
   CreateExpenseBodySchema,
   DashboardResponseSchema,
   DutyAssignmentSchema,
+  DutySwapRequestSchema,
   DutyTemplateSchema,
   DutySwapsResponseSchema,
   ErrorResponseSchema,
@@ -61,12 +89,18 @@ import {
   HealthResponseSchema,
   LoginBodySchema,
   RecordSettlementBodySchema,
+  RequestDutySwapBodySchema,
+  RespondDutySwapBodySchema,
   ReassignDutyBodySchema,
   RegisterHeadBodySchema,
   RoomMemberSchema,
   RoomOverviewResponseSchema,
   SessionUserSchema,
-  SwapDutyBodySchema,
+  SuperAdminLoginBodySchema,
+  SuperAdminRecordSchema,
+  SuperAdminResetPreviewSchema,
+  SuperAdminRowsPageSchema,
+  SuperAdminTableSchema,
 } from './schemas.js';
 
 function getSessionCookieOptions() {
@@ -74,6 +108,16 @@ function getSessionCookieOptions() {
     httpOnly: true,
     path: '/',
     maxAge: 60 * 60 * 24 * 14,
+    sameSite: backendEnv.isProduction ? ('None' as const) : ('Lax' as const),
+    secure: backendEnv.isProduction,
+  };
+}
+
+function getSuperAdminCookieOptions() {
+  return {
+    httpOnly: true,
+    path: '/',
+    maxAge: 60 * 60 * 4,
     sameSite: backendEnv.isProduction ? ('None' as const) : ('Lax' as const),
     secure: backendEnv.isProduction,
   };
@@ -468,24 +512,69 @@ const exemptMemberFromDutiesRoute = createRoute({
   },
 });
 
-const swapDutyRoute = createRoute({
+const requestDutySwapRoute = createRoute({
   method: 'post',
-  path: '/rooms/current/duties/assignments/{id}/swap',
+  path: '/rooms/current/duties/assignments/{id}/swap-requests',
   tags: ['Duties'],
-  summary: 'Swap a pending duty assignment with a chosen roommate and track swap due',
+  summary: 'Request a duty swap from the assigned member to a chosen roommate',
   security: [{ cookieAuth: [] }],
   request: {
     params: z.object({ id: z.string().uuid() }),
-    body: { content: { 'application/json': { schema: SwapDutyBodySchema } } },
+    body: { content: { 'application/json': { schema: RequestDutySwapBodySchema } } },
   },
   responses: {
     200: {
-      description: 'Duty swapped with roommate',
+      description: 'Existing pending request returned for an idempotent retry',
+      content: {
+        'application/json': {
+          schema: z.object({ id: z.string().uuid(), status: z.literal('PENDING') }),
+        },
+      },
+    },
+    201: {
+      description: 'Swap request created for the selected target',
+      content: {
+        'application/json': {
+          schema: z.object({ id: z.string().uuid(), status: z.literal('PENDING') }),
+        },
+      },
+    },
+  },
+});
+
+const listDutySwapRequestsRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/duties/swap-requests',
+  tags: ['Duties'],
+  summary: 'List current member incoming and outgoing pending swap requests',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Swap requests involving current member',
+      content: { 'application/json': { schema: z.array(DutySwapRequestSchema) } },
+    },
+  },
+});
+
+const respondDutySwapRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/duties/swap-requests/{id}/respond',
+  tags: ['Duties'],
+  summary: 'Accept or decline a swap request as its selected target',
+  security: [{ cookieAuth: [] }],
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: RespondDutySwapBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Swap request response recorded',
       content: {
         'application/json': {
           schema: z.object({
-            assignment: DutyAssignmentSchema,
-            resolution: z.enum(['CREATED_DUE', 'SETTLED_DUE']),
+            id: z.string().uuid(),
+            status: z.enum(['ACCEPTED', 'REJECTED']),
+            resolution: z.enum(['CREATED_DUE', 'SETTLED_DUE']).optional(),
           }),
         },
       },
@@ -540,6 +629,269 @@ const createCalendarEventRoute = createRoute({
     201: {
       description: 'Calendar event added',
       content: { 'application/json': { schema: z.object({ event: CalendarEventSchema }) } },
+    },
+  },
+});
+
+const superAdminLoginRoute = createRoute({
+  method: 'post',
+  path: '/super-admin/auth/login',
+  tags: ['Super Admin'],
+  summary: 'Create a separate Super Admin session',
+  request: {
+    body: { content: { 'application/json': { schema: SuperAdminLoginBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Super Admin session created',
+      content: { 'application/json': { schema: z.object({ admin: z.object({ id: z.string().uuid(), username: z.string() }) }) } },
+    },
+  },
+});
+
+const superAdminMeRoute = createRoute({
+  method: 'get',
+  path: '/super-admin/auth/me',
+  tags: ['Super Admin'],
+  summary: 'Get the current Super Admin identity',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  responses: {
+    200: {
+      description: 'Authenticated Super Admin identity',
+      content: { 'application/json': { schema: z.object({ admin: z.object({ id: z.string().uuid(), username: z.string() }) }) } },
+    },
+  },
+});
+
+const superAdminLogoutRoute = createRoute({
+  method: 'post',
+  path: '/super-admin/auth/logout',
+  tags: ['Super Admin'],
+  summary: 'Revoke the current Super Admin session',
+  responses: {
+    200: {
+      description: 'Session revoked',
+      content: { 'application/json': { schema: z.object({ ok: z.literal(true) }) } },
+    },
+  },
+});
+
+const superAdminTablesRoute = createRoute({
+  method: 'get',
+  path: '/super-admin/tables',
+  tags: ['Super Admin'],
+  summary: 'List allowlisted database tables and permitted operations',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  responses: {
+    200: {
+      description: 'Allowlisted tables',
+      content: { 'application/json': { schema: z.object({ tables: z.array(SuperAdminTableSchema) }) } },
+    },
+  },
+});
+
+const superAdminRowsRoute = createRoute({
+  method: 'get',
+  path: '/super-admin/tables/{table}/rows',
+  tags: ['Super Admin'],
+  summary: 'List table rows with keyset pagination',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    params: z.object({ table: z.string().regex(/^[a-z_]+$/) }),
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+      cursor: z.string().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Page of allowlisted records',
+      content: { 'application/json': { schema: SuperAdminRowsPageSchema } },
+    },
+  },
+});
+
+const superAdminCreateRowRoute = createRoute({
+  method: 'post',
+  path: '/super-admin/tables/{table}/rows',
+  tags: ['Super Admin'],
+  summary: 'Create an allowlisted record',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    params: z.object({ table: z.string().regex(/^[a-z_]+$/) }),
+    body: { content: { 'application/json': { schema: SuperAdminRecordSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Record created and audited',
+      content: { 'application/json': { schema: z.object({ record: SuperAdminRecordSchema }) } },
+    },
+  },
+});
+
+const superAdminUpdateRowRoute = createRoute({
+  method: 'patch',
+  path: '/super-admin/tables/{table}/rows/{id}',
+  tags: ['Super Admin'],
+  summary: 'Update an allowlisted record',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    params: z.object({ table: z.string().regex(/^[a-z_]+$/), id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: SuperAdminRecordSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Record updated and audited',
+      content: { 'application/json': { schema: z.object({ record: SuperAdminRecordSchema }) } },
+    },
+  },
+});
+
+const superAdminDeleteRowRoute = createRoute({
+  method: 'delete',
+  path: '/super-admin/tables/{table}/rows/{id}',
+  tags: ['Super Admin'],
+  summary: 'Delete an individually deletable allowlisted record',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    params: z.object({ table: z.string().regex(/^[a-z_]+$/), id: z.string().uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'Record deleted and audited',
+      content: { 'application/json': { schema: z.object({ ok: z.literal(true) }) } },
+    },
+  },
+});
+
+const superAdminResetPreviewRoute = createRoute({
+  method: 'get',
+  path: '/super-admin/tables/{table}/reset-preview',
+  tags: ['Super Admin'],
+  summary: 'Preview an allowlisted table reset',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    params: z.object({ table: z.string().regex(/^[a-z_]+$/) }),
+  },
+  responses: {
+    200: {
+      description: 'Reset preview requiring typed confirmation and password',
+      content: { 'application/json': { schema: SuperAdminResetPreviewSchema } },
+    },
+  },
+});
+
+const superAdminResetRoute = createRoute({
+  method: 'post',
+  path: '/super-admin/tables/{table}/reset',
+  tags: ['Super Admin'],
+  summary: 'Reset an allowlisted table with fresh password confirmation',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    params: z.object({ table: z.string().regex(/^[a-z_]+$/) }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            confirmationPhrase: z.string().min(1).max(100),
+            expectedRowCount: z.number().int().nonnegative(),
+            expectedFingerprint: z.string().length(32),
+            currentPassword: z.string().min(12).max(128),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Table reset and audit record created',
+      content: {
+        'application/json': {
+          schema: z.object({ deletedCount: z.number().int(), auditId: z.string().uuid() }),
+        },
+      },
+    },
+  },
+});
+
+const superAdminAuditRoute = createRoute({
+  method: 'get',
+  path: '/super-admin/audit',
+  tags: ['Super Admin'],
+  summary: 'List append-only Super Admin audit entries',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+      cursor: z.string().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Page of Super Admin audit entries',
+      content: { 'application/json': { schema: SuperAdminRowsPageSchema } },
+    },
+  },
+});
+
+const superAdminReassignDutyRoute = createRoute({
+  method: 'post',
+  path: '/super-admin/duties/assignments/{id}/reassign',
+  tags: ['Super Admin'],
+  summary: 'Reassign a pending duty across active members within its room',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({ targetMemberId: z.string().uuid() }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Duty reassigned and audited',
+      content: {
+        'application/json': {
+          schema: z.object({
+            id: z.string().uuid(),
+            status: z.literal('PENDING'),
+            assignedMemberId: z.string().uuid(),
+          }),
+        },
+      },
+    },
+  },
+});
+
+const superAdminCancelDutyRoute = createRoute({
+  method: 'delete',
+  path: '/super-admin/duties/assignments/{id}',
+  tags: ['Super Admin'],
+  summary: 'Cancel a pending duty without deleting its history',
+  security: [{ superAdminCookieAuth: [] }],
+  middleware: [requireSuperAdmin] as const,
+  request: { params: z.object({ id: z.string().uuid() }) },
+  responses: {
+    200: {
+      description: 'Duty cancelled and audited',
+      content: {
+        'application/json': {
+          schema: z.object({ id: z.string().uuid(), status: z.literal('CANCELLED') }),
+        },
+      },
     },
   },
 });
@@ -606,6 +958,12 @@ export function createApiApp() {
     in: 'cookie',
     name: SESSION_COOKIE_NAME,
     description: 'HTTP-only room session cookie issued on /api/v1/auth/login or /api/v1/auth/register-head',
+  });
+  app.openAPIRegistry.registerComponent('securitySchemes', 'superAdminCookieAuth', {
+    type: 'apiKey',
+    in: 'cookie',
+    name: SUPER_ADMIN_COOKIE_NAME,
+    description: 'Separate HTTP-only Super Admin session cookie.',
   });
 
   app.openapi(healthRoute, async (c) => {
@@ -819,17 +1177,39 @@ export function createApiApp() {
     return c.json(result, 201);
   });
 
-  v1.openapi(swapDutyRoute, async (c) => {
+  v1.openapi(requestDutySwapRoute, async (c) => {
     const user = c.get('authUser');
     const { id } = c.req.valid('param');
-    const { targetMemberId } = c.req.valid('json');
-    const result = await swapDutyAssignment({
+    const body = c.req.valid('json');
+    const result = await requestRoomDutySwap({
       roomId: user.roomId,
       assignmentId: id,
-      targetMemberId,
+      ...body,
       actorMemberId: user.memberId,
       actorDisplayName: user.displayName,
-      actorRole: user.role,
+    });
+    return c.json({ id: result.id, status: result.status }, result.deduplicated ? 200 : 201);
+  });
+
+  v1.openapi(listDutySwapRequestsRoute, async (c) => {
+    const user = c.get('authUser');
+    const result = await listMyPendingDutySwapRequests({
+      roomId: user.roomId,
+      memberId: user.memberId,
+    });
+    return c.json(result, 200);
+  });
+
+  v1.openapi(respondDutySwapRoute, async (c) => {
+    const user = c.get('authUser');
+    const { id } = c.req.valid('param');
+    const { decision } = c.req.valid('json');
+    const result = await respondToRoomDutySwap({
+      roomId: user.roomId,
+      requestId: id,
+      actorMemberId: user.memberId,
+      actorDisplayName: user.displayName,
+      decision,
     });
     return c.json(result, 200);
   });
@@ -859,7 +1239,157 @@ export function createApiApp() {
     return c.json({ event: eventItem }, 201);
   });
 
+  const superAdminV1 = new OpenAPIHono<{ Variables: AppVariables }>({
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        return c.json(
+          {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: result.error.issues[0]?.message ?? 'Invalid request payload.',
+            },
+          },
+          400,
+        );
+      }
+      return undefined;
+    },
+  });
+
+  const requireSuperAdminMutationOrigin: MiddlewareHandler<{ Variables: AppVariables }> = async (
+    c,
+    next,
+  ) => {
+    if (['POST', 'PATCH', 'DELETE'].includes(c.req.method)) {
+      const origin = c.req.header('origin')?.replace(/\/$/, '');
+      if (!origin || !allowedOrigins.has(origin)) {
+        throw new AppError({
+          code: 'AUTHORIZATION_ERROR',
+          message: 'A trusted browser origin is required for Super Admin changes.',
+          httpStatus: 403,
+        });
+      }
+    }
+    await next();
+  };
+  superAdminV1.use('/super-admin/*', requireSuperAdminMutationOrigin);
+
+  superAdminV1.openapi(superAdminLoginRoute, async (c) => {
+    const body = c.req.valid('json');
+    const result = await loginSuperAdmin(body);
+    setCookie(c, SUPER_ADMIN_COOKIE_NAME, result.sessionToken, getSuperAdminCookieOptions());
+    return c.json({ admin: result.admin }, 200);
+  });
+
+  superAdminV1.openapi(superAdminMeRoute, (c) => {
+    return c.json({ admin: c.get('platformAdmin') }, 200);
+  });
+
+  superAdminV1.openapi(superAdminLogoutRoute, async (c) => {
+    const rawToken = getCookie(c, SUPER_ADMIN_COOKIE_NAME);
+    if (rawToken) {
+      await revokeSuperAdminSession(rawToken);
+    }
+    deleteCookie(c, SUPER_ADMIN_COOKIE_NAME, { path: '/' });
+    return c.json({ ok: true }, 200);
+  });
+
+  superAdminV1.openapi(superAdminTablesRoute, (c) => {
+    const tables = listAdminTables().map((table) => ({
+      ...table,
+      fields: [...table.fields],
+      editableFields: [...table.editableFields],
+      requiredOnCreate: [...table.requiredOnCreate],
+    }));
+    return c.json({ tables }, 200);
+  });
+
+  superAdminV1.openapi(superAdminRowsRoute, async (c) => {
+    const { table } = c.req.valid('param');
+    const query = c.req.valid('query');
+    const result = await listAdminRows({ table, ...query });
+    return c.json({ ...result, rows: [...result.rows] }, 200);
+  });
+
+  superAdminV1.openapi(superAdminCreateRowRoute, async (c) => {
+    const { table } = c.req.valid('param');
+    const record = await createAdminRow({
+      admin: c.get('platformAdmin'),
+      table,
+      data: c.req.valid('json'),
+    });
+    return c.json({ record }, 201);
+  });
+
+  superAdminV1.openapi(superAdminUpdateRowRoute, async (c) => {
+    const { table, id } = c.req.valid('param');
+    const record = await updateAdminRow({
+      admin: c.get('platformAdmin'),
+      table,
+      id,
+      data: c.req.valid('json'),
+    });
+    return c.json({ record }, 200);
+  });
+
+  superAdminV1.openapi(superAdminDeleteRowRoute, async (c) => {
+    const { table, id } = c.req.valid('param');
+    await deleteAdminRow({
+      admin: c.get('platformAdmin'),
+      table,
+      id,
+    });
+    return c.json({ ok: true }, 200);
+  });
+
+  superAdminV1.openapi(superAdminResetPreviewRoute, async (c) => {
+    const { table } = c.req.valid('param');
+    const preview = await previewAdminTableReset({
+      table,
+      admin: c.get('platformAdmin'),
+    });
+    return c.json(preview, 200);
+  });
+
+  superAdminV1.openapi(superAdminResetRoute, async (c) => {
+    const { table } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const result = await resetAdminTable({
+      admin: c.get('platformAdmin'),
+      table,
+      ...body,
+    });
+    return c.json(result, 200);
+  });
+
+  superAdminV1.openapi(superAdminAuditRoute, async (c) => {
+    const query = c.req.valid('query');
+    const result = await listSuperAdminAudit(query);
+    return c.json({ ...result, rows: [...result.rows] }, 200);
+  });
+
+  superAdminV1.openapi(superAdminReassignDutyRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { targetMemberId } = c.req.valid('json');
+    const result = await reassignDutyAsSuperAdmin({
+      admin: c.get('platformAdmin'),
+      assignmentId: id,
+      targetMemberId,
+    });
+    return c.json(result, 200);
+  });
+
+  superAdminV1.openapi(superAdminCancelDutyRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const result = await cancelDutyAsSuperAdmin({
+      admin: c.get('platformAdmin'),
+      assignmentId: id,
+    });
+    return c.json(result, 200);
+  });
+
   app.route('/api/v1', v1);
+  app.route('/api/v1', superAdminV1);
 
   app.doc31('/openapi.json', {
     openapi: '3.1.0',

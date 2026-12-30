@@ -74,7 +74,7 @@ export interface DutyTemplateItem {
 
 export interface DutySwapRecord {
   readonly id: string;
-  readonly assignmentId: string;
+  readonly assignmentId: string | null;
   readonly dutyTitle: string;
   readonly difficultyPoints: number;
   readonly debtorMemberId: string;
@@ -89,6 +89,17 @@ export interface DutySwapRecord {
 export interface DutySwapsResponse {
   readonly openDues: readonly DutySwapRecord[];
   readonly history: readonly DutySwapRecord[];
+}
+
+export interface DutySwapRequestItem {
+  readonly id: string;
+  readonly requesterMemberId: string;
+  readonly requesterName: string;
+  readonly targetMemberId: string;
+  readonly targetName: string;
+  readonly dutyTitle: string;
+  readonly createdAt: string;
+  readonly direction: 'INCOMING' | 'OUTGOING';
 }
 
 export interface CalendarEventItem {

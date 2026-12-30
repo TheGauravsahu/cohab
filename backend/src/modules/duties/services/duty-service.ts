@@ -485,6 +485,7 @@ export async function removeDutyAssignment(input: {
     const [assignment] = await tx
       .select({
         id: taskAssignments.id,
+        assignedMemberId: taskAssignments.assignedMemberId,
         status: taskAssignments.status,
         version: taskAssignments.version,
         title: tasks.title,
@@ -712,6 +713,7 @@ export async function completeDutyAssignment(input: {
   const existing = await db
     .select({
       id: taskAssignments.id,
+      assignedMemberId: taskAssignments.assignedMemberId,
       status: taskAssignments.status,
       version: taskAssignments.version,
       title: tasks.title,
@@ -724,6 +726,10 @@ export async function completeDutyAssignment(input: {
   const row = existing[0];
   if (!row) {
     throw new AppError({ code: 'NOT_FOUND', message: 'Duty assignment not found.', httpStatus: 404 });
+  }
+
+  if (row.assignedMemberId !== input.actorMemberId) {
+    throw createAuthorizationError('Only the assigned roommate can complete this duty.');
   }
 
   if (row.status === 'COMPLETED') {

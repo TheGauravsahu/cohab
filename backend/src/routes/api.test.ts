@@ -63,11 +63,26 @@ describe('API CORS, health, and OpenAPI docs', () => {
     expect(spec.paths['/api/v1/rooms/current/duties/assignments/{id}']).toBeDefined();
     expect(spec.paths['/api/v1/rooms/current/duties/exemptions']).toBeDefined();
     expect(spec.paths['/api/v1/rooms/current/duties/swaps']).toBeDefined();
-    expect(spec.paths['/api/v1/rooms/current/duties/assignments/{id}/swap']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/assignments/{id}/swap-requests']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/swap-requests']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/swap-requests/{id}/respond']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/assignments/{id}/swap']).toBeUndefined();
+    expect(spec.paths['/api/v1/super-admin/tables']).toBeDefined();
+    expect(spec.paths['/api/v1/super-admin/tables/{table}/reset']).toBeDefined();
+    expect(spec.paths['/api/v1/super-admin/duties/assignments/{id}/reassign']).toBeDefined();
 
     const docsRes = await app.request('/docs');
     expect(docsRes.status).toBe(200);
     const html = await docsRes.text();
     expect(html.toLowerCase()).toContain('scalar');
+  });
+
+  it('does not accept a room-member cookie as Super Admin authentication', async () => {
+    const app = createApiApp();
+    const response = await app.request('/api/v1/super-admin/tables', {
+      headers: { Cookie: 'cohab_session=room-session-token' },
+    });
+
+    expect(response.status).toBe(401);
   });
 });

@@ -12,6 +12,7 @@ import { AddExpensePage } from '@/modules/expenses/AddExpensePage';
 import { ExpensesPage } from '@/modules/expenses/ExpensesPage';
 import { ProfilePage } from '@/modules/profile/ProfilePage';
 import { RoomPage } from '@/modules/rooms/RoomPage';
+import { SuperAdminPage } from '@/modules/super-admin/SuperAdminPage';
 import { AppShell } from '@/shared/components/AppShell';
 
 const rootRoute = createRootRoute({
@@ -70,6 +71,12 @@ const profileRoute = createRoute({
   component: ProfilePage,
 });
 
+const superAdminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/super-admin',
+  component: SuperAdminPage,
+});
+
 const routeTree = rootRoute.addChildren([
   dashboardRoute,
   authRoute,
@@ -79,6 +86,7 @@ const routeTree = rootRoute.addChildren([
   dutiesRoute,
   roomRoute,
   profileRoute,
+  superAdminRoute,
 ]);
 
 export const router = createRouter({ routeTree });

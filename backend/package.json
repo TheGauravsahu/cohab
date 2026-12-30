@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "super-admin:bootstrap": "tsx --env-file-if-exists=.env src/modules/super-admin/bootstrap-admin.ts",
     "db:generate": "node --env-file-if-exists=.env ./node_modules/drizzle-kit/bin.cjs generate",
     "db:migrate": "tsx --env-file-if-exists=.env src/infrastructure/database/migrate.ts",
     "db:push": "node --env-file-if-exists=.env ./node_modules/drizzle-kit/bin.cjs push"
@@ -21,6 +22,7 @@
     "date-holidays": "^4.0.1",
     "drizzle-orm": "^0.44.6",
     "hono": "^4.9.9",
+    "node-cron": "^4.7.0",
     "pg": "^8.23.1",
     "zod": "^4.1.11"
   },

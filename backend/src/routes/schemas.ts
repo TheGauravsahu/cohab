@@ -46,6 +46,47 @@ export const LoginBodySchema = z
   })
   .openapi('LoginRequest');
 
+export const SuperAdminLoginBodySchema = z
+  .object({
+    username: z.string().trim().min(2).max(40),
+    password: z.string().min(12).max(128),
+  })
+  .openapi('SuperAdminLoginRequest');
+
+export const SuperAdminRecordSchema = z.record(z.string(), z.unknown());
+
+export const SuperAdminTableSchema = z
+  .object({
+    name: z.string(),
+    label: z.string(),
+    primaryKey: z.string(),
+    fields: z.array(z.string()),
+    editableFields: z.array(z.string()),
+    canCreateRows: z.boolean(),
+    requiredOnCreate: z.array(z.string()),
+    canDeleteRows: z.boolean(),
+    canReset: z.boolean(),
+    readOnlyReason: z.string().optional(),
+  })
+  .openapi('SuperAdminTable');
+
+export const SuperAdminRowsPageSchema = z
+  .object({
+    rows: z.array(SuperAdminRecordSchema),
+    nextCursor: z.string().optional(),
+  })
+  .openapi('SuperAdminRowsPage');
+
+export const SuperAdminResetPreviewSchema = z
+  .object({
+    table: z.string(),
+    rowCount: z.number().int().nonnegative(),
+    fingerprint: z.string(),
+    confirmationPhrase: z.string(),
+    auditId: z.string().uuid(),
+  })
+  .openapi('SuperAdminResetPreview');
+
 export const ChangePasswordBodySchema = z
   .object({
     currentPassword: z.string().min(6).max(128),
@@ -224,11 +265,31 @@ export const AutoAssignDutiesBodySchema = z
   })
   .openapi('AutoAssignDutiesRequest');
 
-export const SwapDutyBodySchema = z
+export const RequestDutySwapBodySchema = z
   .object({
     targetMemberId: z.string().uuid(),
+    idempotencyKey: z.string().min(8).max(120),
   })
-  .openapi('SwapDutyRequest');
+  .openapi('RequestDutySwapRequest');
+
+export const RespondDutySwapBodySchema = z
+  .object({
+    decision: z.enum(['ACCEPT', 'DECLINE']),
+  })
+  .openapi('RespondDutySwapRequest');
+
+export const DutySwapRequestSchema = z
+  .object({
+    id: z.string().uuid(),
+    requesterMemberId: z.string().uuid(),
+    requesterName: z.string(),
+    targetMemberId: z.string().uuid(),
+    targetName: z.string(),
+    dutyTitle: z.string(),
+    createdAt: z.string(),
+    direction: z.enum(['INCOMING', 'OUTGOING']),
+  })
+  .openapi('DutySwapRequest');
 
 export const ReassignDutyBodySchema = z
   .object({
@@ -251,7 +312,7 @@ export const ExemptMemberFromDutiesBodySchema = z
 export const DutySwapRecordSchema = z
   .object({
     id: z.string().uuid(),
-    assignmentId: z.string().uuid(),
+    assignmentId: z.string().uuid().nullable(),
     dutyTitle: z.string(),
     difficultyPoints: z.number().int(),
     debtorMemberId: z.string().uuid(),

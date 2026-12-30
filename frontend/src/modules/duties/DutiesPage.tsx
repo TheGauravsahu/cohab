@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Check, ChevronDown, Settings2, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, Settings2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -9,11 +9,13 @@ import {
   createDutyAssignment,
   exemptMemberFromDuties,
   fetchDuties,
+  fetchDutySwapRequests,
   fetchDutyTemplates,
   fetchDutySwaps,
   reassignDutyAssignment,
   removeDutyAssignment,
-  swapDutyAssignment,
+  requestDutySwap,
+  respondToDutySwap,
 } from '@/modules/duties/api';
 import { AutoAssignDrawer } from '@/modules/duties/components/AutoAssignDrawer';
 import { ManageDutyDrawer } from '@/modules/duties/components/ManageDutyDrawer';
@@ -36,6 +38,12 @@ const CreateDutySchema = z.object({
   assignedMemberId: z.string().min(1, 'Select a roommate.'),
   assignedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a valid date.'),
   difficultyPoints: z.coerce.number().int().min(1).max(10),
+});
+
+const swapRequestsQuery = useQuery({
+  queryKey: ['duty-swap-requests'],
+  queryFn: fetchDutySwapRequests,
+  retry: false,
 });
 
 export function DutiesPage() {
@@ -205,15 +213,29 @@ export function DutiesPage() {
     },
   });
 
-  const swapMutation = useMutation({
-    mutationFn: swapDutyAssignment,
+  const requestSwapMutation = useMutation({
+    mutationFn: requestDutySwap,
+    onSuccess: () => {
+      toast.success('Swap request sent. The selected roommate must accept it.');
+      setSwapDialogState(null);
+      void queryClient.invalidateQueries({ queryKey: ['duty-swap-requests'] });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
+
+  const respondSwapMutation = useMutation({
+    mutationFn: respondToDutySwap,
     onSuccess: (result) => {
       toast.success(
-        result.resolution === 'SETTLED_DUE'
-          ? `Swapped to ${result.assignment.assignedMemberName} and settled due swap`
-          : `Swapped to ${result.assignment.assignedMemberName}`,
+        result.status === 'ACCEPTED'
+          ? result.resolution === 'SETTLED_DUE'
+            ? 'Swap accepted and the matching due was settled.'
+            : 'Swap accepted.'
+          : 'Swap request declined.',
       );
-      setSwapDialogState(null);
+      void queryClient.invalidateQueries({ queryKey: ['duty-swap-requests'] });
       void queryClient.invalidateQueries({ queryKey: ['duties'] });
       void queryClient.invalidateQueries({ queryKey: ['duty-swaps'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -425,6 +447,61 @@ export function DutiesPage() {
         </section>
       ) : null}
 
+      {swapRequestsQuery.isError ? (
+        <ErrorBanner
+          error={swapRequestsQuery.error}
+          onRetry={() => void swapRequestsQuery.refetch()}
+        />
+      ) : null}
+      {(swapRequestsQuery.data?.length ?? 0) > 0 ? (
+        <section aria-labelledby="swap-requests-heading" className="surface-card p-4 space-y-3">
+          <div className="space-y-0.5">
+            <h2 id="swap-requests-heading" className="text-[var(--text-sm)] font-semibold">
+              Swap requests
+            </h2>
+            <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+              Only the selected target can accept or decline an incoming request.
+            </p>
+          </div>
+          <ul className="m-0 list-none space-y-2 p-0">
+            {swapRequestsQuery.data?.map((request) => (
+              <li key={request.id} className="list-card flex flex-wrap items-center justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <p className="truncate text-[var(--text-sm)] font-semibold">
+                    {request.direction === 'INCOMING'
+                      ? `${request.requesterName} requested ${request.dutyTitle}`
+                      : `You requested ${request.targetName} take ${request.dutyTitle}`}
+                  </p>
+                  <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+                    {request.direction === 'INCOMING' ? 'Your response is required' : 'Waiting for the selected roommate'}
+                  </p>
+                </div>
+                {request.direction === 'INCOMING' ? (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--compact"
+                      disabled={respondSwapMutation.isPending}
+                      onClick={() => respondSwapMutation.mutate({ requestId: request.id, decision: 'ACCEPT' })}
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--compact"
+                      disabled={respondSwapMutation.isPending}
+                      onClick={() => respondSwapMutation.mutate({ requestId: request.id, decision: 'DECLINE' })}
+                    >
+                      Decline
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {filter === 'SWAPS_DUE' ? (
         swapsQuery.isLoading ? (
           <LoadingSkeleton rows={2} />
@@ -454,7 +531,7 @@ export function DutiesPage() {
                       d.assignedMemberId === due.creditorMemberId &&
                       d.title.trim().toLowerCase().replace(/\s+/g, ' ') ===
                         due.dutyTitle.trim().toLowerCase().replace(/\s+/g, ' ') &&
-                      (d.assignedMemberId === sessionUser?.memberId || isHead),
+                      d.assignedMemberId === sessionUser?.memberId,
                   ) ?? null;
 
                 return (
@@ -544,7 +621,8 @@ export function DutiesPage() {
                       >
                         {duty.status === 'COMPLETED' ? 'Completed' : 'Pending'}
                       </span>
-                      {duty.status === 'PENDING' ? (
+                      {duty.status === 'PENDING' &&
+                      duty.assignedMemberId === sessionUser?.memberId ? (
                         <button
                           type="button"
                           disabled={isCompleting}
@@ -556,7 +634,7 @@ export function DutiesPage() {
                         </button>
                       ) : null}
                       {duty.status === 'PENDING' &&
-                      (duty.assignedMemberId === sessionUser?.memberId || isHead) ? (
+                      duty.assignedMemberId === sessionUser?.memberId ? (
                         <button
                           type="button"
                           onClick={() => setSwapDialogState({ dutyId: duty.id })}
@@ -631,14 +709,13 @@ export function DutiesPage() {
           members={members}
           openDues={openDues}
           initialTargetMemberId={swapDialogState?.initialTargetMemberId}
-          isPending={swapMutation.isPending}
+          isPending={requestSwapMutation.isPending}
           onClose={() => setSwapDialogState(null)}
-          onConfirm={(targetMemberId) =>
-            swapMutation.mutate({
-              assignmentId: activeSwapDuty.id,
-              targetMemberId,
-            })
-          }
+          onConfirm={(targetMemberId) => requestSwapMutation.mutate({
+            assignmentId: activeSwapDuty.id,
+            targetMemberId,
+            idempotencyKey: crypto.randomUUID(),
+          })}
         />
       ) : null}
     </div>

@@ -6,11 +6,13 @@ import {
   type AuthenticatedSessionUser,
   resolveSessionUser,
 } from '../services/auth-service.js';
+import type { SuperAdminIdentity } from '../../super-admin/services/admin-auth-service.js';
 
 export const SESSION_COOKIE_NAME = 'cohab_session';
 
 export interface AppVariables {
   authUser: AuthenticatedSessionUser;
+  platformAdmin: SuperAdminIdentity;
 }
 
 export const requireAuth: MiddlewareHandler<{ Variables: AppVariables }> = async (c, next) => {

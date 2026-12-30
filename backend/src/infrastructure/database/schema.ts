@@ -92,6 +92,54 @@ export const sessions = pgTable(
   ],
 );
 
+export const platformAdmins = pgTable(
+  'platform_admins',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    username: text('username').notNull(),
+    passwordHash: text('password_hash').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('platform_admins_username_uidx').on(table.username)],
+);
+
+export const platformAdminSessions = pgTable(
+  'platform_admin_sessions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    adminId: uuid('admin_id')
+      .notNull()
+      .references(() => platformAdmins.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('platform_admin_sessions_token_uidx').on(table.tokenHash),
+    index('platform_admin_sessions_admin_idx').on(table.adminId),
+  ],
+);
+
+export const platformAdminAuditLogs = pgTable(
+  'platform_admin_audit_logs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    adminId: uuid('admin_id')
+      .references(() => platformAdmins.id, { onDelete: 'restrict' }),
+    actionType: text('action_type').notNull(),
+    resourceType: text('resource_type').notNull(),
+    resourceId: text('resource_id').notNull(),
+    roomId: uuid('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+    detailsJson: jsonb('details_json').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('platform_admin_audit_room_created_idx').on(table.roomId, table.createdAt),
+    index('platform_admin_audit_created_idx').on(table.createdAt),
+  ],
+);
+
 export const expenseCategories = pgTable(
   'expense_categories',
   {
@@ -267,11 +315,9 @@ export const taskSwapRequests = pgTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     requesterAssignmentId: uuid('requester_assignment_id')
-      .notNull()
-      .references(() => taskAssignments.id),
+      .references(() => taskAssignments.id, { onDelete: 'set null' }),
     targetAssignmentId: uuid('target_assignment_id')
-      .notNull()
-      .references(() => taskAssignments.id),
+      .references(() => taskAssignments.id, { onDelete: 'set null' }),
     requesterMemberId: uuid('requester_member_id')
       .notNull()
       .references(() => roomMembers.id),
@@ -300,8 +346,7 @@ export const dutySwaps = pgTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     assignmentId: uuid('assignment_id')
-      .notNull()
-      .references(() => taskAssignments.id, { onDelete: 'cascade' }),
+      .references(() => taskAssignments.id, { onDelete: 'set null' }),
     dutyTitle: text('duty_title').notNull(),
     dutyTitleKey: text('duty_title_key').notNull(),
     difficultyPoints: integer('difficulty_points').notNull().default(1),

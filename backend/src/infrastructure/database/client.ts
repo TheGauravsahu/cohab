@@ -93,6 +93,14 @@ export function requireDb(): Database {
   return db;
 }
 
+export async function closeDatabase(): Promise<void> {
+  if (cachedPool) {
+    await cachedPool.end();
+    cachedPool = null;
+    cachedDb = null;
+  }
+}
+
 export async function checkDatabaseHealth(): Promise<'connected' | 'not_configured' | 'error'> {
   if (!backendEnv.databaseUrl) {
     return 'not_configured';

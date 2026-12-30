@@ -67,6 +67,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const setSessionUser = useSessionStore((s) => s.setSessionUser);
 
   const isAuthRoute = pathname === '/login';
+  const isSuperAdminRoute = pathname.startsWith('/super-admin');
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const handleTouchStart = (e: TouchEvent<HTMLElement>) => {
@@ -127,6 +128,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     queryFn: fetchCurrentUser,
     retry: false,
     staleTime: 60_000,
+    enabled: !isSuperAdminRoute,
   });
 
   useEffect(() => {
@@ -149,6 +151,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   }, [isOnline]);
 
   useEffect(() => {
+    if (isSuperAdminRoute) {
+      return;
+    }
     if (meQuery.isPending && !sessionUser) {
       return;
     }
@@ -157,7 +162,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     } else if (isAuthRoute && sessionUser) {
       void navigate({ to: '/', replace: true });
     }
-  }, [isAuthRoute, meQuery.data?.user, meQuery.isPending, navigate, sessionUser]);
+  }, [isAuthRoute, isSuperAdminRoute, meQuery.data?.user, meQuery.isPending, navigate, sessionUser]);
+
+  if (isSuperAdminRoute) {
+    return <>{children}</>;
+  }
 
   if (meQuery.isPending && !sessionUser) {
     return <SplashScreen />;

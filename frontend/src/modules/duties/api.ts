@@ -1,6 +1,7 @@
 import { apiRequest } from '@/shared/api/client';
 import type {
   DutyAssignmentItem,
+  DutySwapRequestItem,
   DutySwapsResponse,
   DutyTemplateItem,
 } from '@/shared/types/domain';
@@ -22,6 +23,44 @@ export function fetchDutyTemplates(): Promise<readonly DutyTemplateItem[]> {
 
 export function fetchDutySwaps(): Promise<DutySwapsResponse> {
   return apiRequest<DutySwapsResponse>('/rooms/current/duties/swaps');
+}
+
+export function fetchDutySwapRequests(): Promise<readonly DutySwapRequestItem[]> {
+  return apiRequest<readonly DutySwapRequestItem[]>('/rooms/current/duties/swap-requests');
+}
+
+export function requestDutySwap(input: {
+  readonly assignmentId: string;
+  readonly targetMemberId: string;
+  readonly idempotencyKey: string;
+}): Promise<{ readonly id: string; readonly status: 'PENDING' }> {
+  return apiRequest(
+    `/rooms/current/duties/assignments/${encodeURIComponent(input.assignmentId)}/swap-requests`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        targetMemberId: input.targetMemberId,
+        idempotencyKey: input.idempotencyKey,
+      }),
+    },
+  );
+}
+
+export function respondToDutySwap(input: {
+  readonly requestId: string;
+  readonly decision: 'ACCEPT' | 'DECLINE';
+}): Promise<{
+  readonly id: string;
+  readonly status: 'ACCEPTED' | 'REJECTED';
+  readonly resolution?: 'CREATED_DUE' | 'SETTLED_DUE';
+}> {
+  return apiRequest(
+    `/rooms/current/duties/swap-requests/${encodeURIComponent(input.requestId)}/respond`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ decision: input.decision }),
+    },
+  );
 }
 
 export function autoAssignDuties(input: {
@@ -92,15 +131,3 @@ export function completeDutyAssignment(
   );
 }
 
-export function swapDutyAssignment(input: {
-  readonly assignmentId: string;
-  readonly targetMemberId: string;
-}): Promise<{ assignment: DutyAssignmentItem; resolution: 'CREATED_DUE' | 'SETTLED_DUE' }> {
-  return apiRequest<{ assignment: DutyAssignmentItem; resolution: 'CREATED_DUE' | 'SETTLED_DUE' }>(
-    `/rooms/current/duties/assignments/${encodeURIComponent(input.assignmentId)}/swap`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ targetMemberId: input.targetMemberId }),
-    },
-  );
-}

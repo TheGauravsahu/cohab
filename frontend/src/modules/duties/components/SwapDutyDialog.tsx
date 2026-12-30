@@ -107,10 +107,10 @@ export function SwapDutyDialog({
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <h2 id="swap-duty-dialog-title" className="text-[var(--text-section)] font-semibold">
-              Swap duty
+              Request duty swap
             </h2>
             <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
-              Choose a roommate to take over{' '}
+              Ask a roommate to take over{' '}
               <span className="font-semibold text-[var(--color-ink)]">{duty.title}</span> (
               {duty.assignedDate}, {duty.difficultyPoints} pts).
             </p>
@@ -198,9 +198,10 @@ export function SwapDutyDialog({
 
         {selectedMember ? (
           <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+            The selected roommate must accept before the assignment changes.
             {selectedDueCount > 0
-              ? `Swapping back to ${selectedMember.displayName} will settle 1 due "${duty.title}" duty.`
-              : `${duty.assignedMemberName} will owe ${selectedMember.displayName} 1× "${duty.title}" to swap back anytime.`}
+              ? ` If accepted, this may settle one matching "${duty.title}" duty due.`
+              : ` If accepted, ${duty.assignedMemberName} will owe ${selectedMember.displayName} 1× "${duty.title}" to swap back anytime.`}
           </p>
         ) : null}
 
@@ -224,12 +225,12 @@ export function SwapDutyDialog({
             className="btn btn--primary"
           >
             {isPending ? (
-              <ButtonSpinner label="Swapping..." />
+              <ButtonSpinner label="Sending request..." />
             ) : (
               <>
                 <ArrowLeftRight className="size-4" aria-hidden="true" />
                 <span>
-                  {selectedMember ? `Swap with ${selectedMember.displayName}` : 'Swap duty'}
+                  {selectedMember ? `Request from ${selectedMember.displayName}` : 'Request swap'}
                 </span>
               </>
             )}
