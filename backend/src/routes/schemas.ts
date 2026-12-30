@@ -84,6 +84,8 @@ export const DutyAssignmentSchema = z
     assignedDate: z.string(),
     difficultyPoints: z.number().int(),
     status: z.enum(['PENDING', 'COMPLETED']),
+    swappedFromMemberId: z.string().uuid().optional(),
+    swappedFromMemberName: z.string().optional(),
   })
   .openapi('DutyAssignment');
 
@@ -202,6 +204,72 @@ export const CreateDutyBodySchema = z
     difficultyPoints: z.number().int().min(1).max(10).default(1),
   })
   .openapi('CreateDutyRequest');
+
+export const DutyTemplateSchema = z
+  .object({
+    key: z.string(),
+    title: z.string(),
+    defaultDifficultyPoints: z.number().int().min(1).max(10),
+    isBuiltIn: z.boolean(),
+  })
+  .openapi('DutyTemplate');
+
+export const AutoAssignDutiesBodySchema = z
+  .object({
+    templateKey: z.string().trim().min(1).max(100),
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Month must be a valid YYYY-MM value.')
+      .openapi({ example: '2026-09' }),
+  })
+  .openapi('AutoAssignDutiesRequest');
+
+export const SwapDutyBodySchema = z
+  .object({
+    targetMemberId: z.string().uuid(),
+  })
+  .openapi('SwapDutyRequest');
+
+export const ReassignDutyBodySchema = z
+  .object({
+    targetMemberId: z.string().uuid(),
+  })
+  .openapi('ReassignDutyRequest');
+
+export const ExemptMemberFromDutiesBodySchema = z
+  .object({
+    memberId: z.string().uuid(),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })
+  .refine((value) => value.startDate <= value.endDate, {
+    message: 'End date must be on or after start date.',
+    path: ['endDate'],
+  })
+  .openapi('ExemptMemberFromDutiesRequest');
+
+export const DutySwapRecordSchema = z
+  .object({
+    id: z.string().uuid(),
+    assignmentId: z.string().uuid(),
+    dutyTitle: z.string(),
+    difficultyPoints: z.number().int(),
+    debtorMemberId: z.string().uuid(),
+    debtorMemberName: z.string(),
+    creditorMemberId: z.string().uuid(),
+    creditorMemberName: z.string(),
+    status: z.enum(['OPEN', 'SETTLED']),
+    createdAt: z.string(),
+    settledAt: z.string().optional(),
+  })
+  .openapi('DutySwapRecord');
+
+export const DutySwapsResponseSchema = z
+  .object({
+    openDues: z.array(DutySwapRecordSchema),
+    history: z.array(DutySwapRecordSchema),
+  })
+  .openapi('DutySwapsResponse');
 
 export const CalendarEventSchema = z
   .object({

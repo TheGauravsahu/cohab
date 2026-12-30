@@ -161,7 +161,6 @@ export function DashboardPage() {
         {!featuredDuty ? (
           <EmptyState
             title="No duties scheduled today"
-            description="When recurring chores are assigned, today's schedule appears here."
             action={
               <Link to="/duties" className="btn btn--primary no-underline">
                 View duties

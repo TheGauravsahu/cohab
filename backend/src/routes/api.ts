@@ -21,9 +21,16 @@ import {
   getRoomCalendarFeed,
 } from '../modules/calendar/services/calendar-service.js';
 import {
+  autoAssignRoomDuties,
   completeDutyAssignment,
   createRoomDutyAssignment,
+  exemptMemberFromDuties,
   listRoomDuties,
+  listRoomDutyTemplates,
+  listRoomDutySwaps,
+  reassignDutyAssignment,
+  removeDutyAssignment,
+  swapDutyAssignment,
 } from '../modules/duties/services/duty-service.js';
 import {
   createRoomExpense,
@@ -38,22 +45,28 @@ import { recordSettlement } from '../modules/settlements/services/settlement-ser
 import { AppError } from '../shared/types/errors.js';
 import {
   AddMemberBodySchema,
+  AutoAssignDutiesBodySchema,
   CalendarEventSchema,
   ChangePasswordBodySchema,
   CreateCalendarEventBodySchema,
   CreateDutyBodySchema,
+  ExemptMemberFromDutiesBodySchema,
   CreateExpenseBodySchema,
   DashboardResponseSchema,
   DutyAssignmentSchema,
+  DutyTemplateSchema,
+  DutySwapsResponseSchema,
   ErrorResponseSchema,
   ExpensesOverviewResponseSchema,
   HealthResponseSchema,
   LoginBodySchema,
   RecordSettlementBodySchema,
+  ReassignDutyBodySchema,
   RegisterHeadBodySchema,
   RoomMemberSchema,
   RoomOverviewResponseSchema,
   SessionUserSchema,
+  SwapDutyBodySchema,
 } from './schemas.js';
 
 function getSessionCookieOptions() {
@@ -312,6 +325,20 @@ const listDutiesRoute = createRoute({
   },
 });
 
+const listDutyTemplatesRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/duties/templates',
+  tags: ['Duties'],
+  summary: 'List built-in and room-specific duty task templates',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Available duty task templates',
+      content: { 'application/json': { schema: z.array(DutyTemplateSchema) } },
+    },
+  },
+});
+
 const createDutyRoute = createRoute({
   method: 'post',
   path: '/rooms/current/duties/assignments',
@@ -326,6 +353,28 @@ const createDutyRoute = createRoute({
     201: {
       description: 'Duty assignment created',
       content: { 'application/json': { schema: z.object({ assignment: DutyAssignmentSchema }) } },
+    },
+  },
+});
+
+const autoAssignDutiesRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/duties/auto-assign',
+  tags: ['Duties'],
+  summary: 'Distribute a selected task across active roommates for a month (Room Head only)',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireRoomHead] as const,
+  request: {
+    body: { content: { 'application/json': { schema: AutoAssignDutiesBodySchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Monthly duties assigned',
+      content: {
+        'application/json': {
+          schema: z.object({ assignments: z.array(DutyAssignmentSchema) }),
+        },
+      },
     },
   },
 });
@@ -347,6 +396,113 @@ const completeDutyRoute = createRoute({
           schema: z.object({ id: z.string().uuid(), status: z.literal('COMPLETED') }),
         },
       },
+    },
+  },
+});
+
+const reassignDutyRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/duties/assignments/{id}/reassign',
+  tags: ['Duties'],
+  summary: 'Change a pending duty assignee (Room Head only)',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireRoomHead] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: ReassignDutyBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Duty assignee changed',
+      content: { 'application/json': { schema: z.object({ assignment: DutyAssignmentSchema }) } },
+    },
+  },
+});
+
+const removeDutyRoute = createRoute({
+  method: 'delete',
+  path: '/rooms/current/duties/assignments/{id}',
+  tags: ['Duties'],
+  summary: 'Remove a pending duty assignment without deleting its history (Room Head only)',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireRoomHead] as const,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'Duty assignment removed',
+      content: {
+        'application/json': {
+          schema: z.object({ id: z.string().uuid(), removed: z.literal(true) }),
+        },
+      },
+    },
+  },
+});
+
+const exemptMemberFromDutiesRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/duties/exemptions',
+  tags: ['Duties'],
+  summary: 'Exempt a roommate over a date range and redistribute pending duties (Room Head only)',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireRoomHead] as const,
+  request: {
+    body: {
+      content: { 'application/json': { schema: ExemptMemberFromDutiesBodySchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Duty exemption applied and pending duties redistributed',
+      content: {
+        'application/json': {
+          schema: z.object({
+            availabilityId: z.string().uuid(),
+            reassignedCount: z.number().int().nonnegative(),
+          }),
+        },
+      },
+    },
+  },
+});
+
+const swapDutyRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/duties/assignments/{id}/swap',
+  tags: ['Duties'],
+  summary: 'Swap a pending duty assignment with a chosen roommate and track swap due',
+  security: [{ cookieAuth: [] }],
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: SwapDutyBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Duty swapped with roommate',
+      content: {
+        'application/json': {
+          schema: z.object({
+            assignment: DutyAssignmentSchema,
+            resolution: z.enum(['CREATED_DUE', 'SETTLED_DUE']),
+          }),
+        },
+      },
+    },
+  },
+});
+
+const listDutySwapsRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/duties/swaps',
+  tags: ['Duties'],
+  summary: 'List open duty swap dues and recent swap history for the room',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Duty swap dues and history',
+      content: { 'application/json': { schema: DutySwapsResponseSchema } },
     },
   },
 });
@@ -583,6 +739,12 @@ export function createApiApp() {
     return c.json(duties, 200);
   });
 
+  v1.openapi(listDutyTemplatesRoute, async (c) => {
+    const user = c.get('authUser');
+    const templates = await listRoomDutyTemplates(user.roomId);
+    return c.json([...templates], 200);
+  });
+
   v1.openapi(createDutyRoute, async (c) => {
     const user = c.get('authUser');
     const body = c.req.valid('json');
@@ -595,6 +757,18 @@ export function createApiApp() {
     return c.json({ assignment }, 201);
   });
 
+  v1.openapi(autoAssignDutiesRoute, async (c) => {
+    const user = c.get('authUser');
+    const body = c.req.valid('json');
+    const result = await autoAssignRoomDuties({
+      roomId: user.roomId,
+      actorMemberId: user.memberId,
+      actorDisplayName: user.displayName,
+      ...body,
+    });
+    return c.json(result, 201);
+  });
+
   v1.openapi(completeDutyRoute, async (c) => {
     const user = c.get('authUser');
     const { id } = c.req.valid('param');
@@ -604,6 +778,65 @@ export function createApiApp() {
       actorMemberId: user.memberId,
       actorDisplayName: user.displayName,
     });
+    return c.json(result, 200);
+  });
+
+  v1.openapi(reassignDutyRoute, async (c) => {
+    const user = c.get('authUser');
+    const { id } = c.req.valid('param');
+    const { targetMemberId } = c.req.valid('json');
+    const result = await reassignDutyAssignment({
+      roomId: user.roomId,
+      assignmentId: id,
+      targetMemberId,
+      actorMemberId: user.memberId,
+      actorDisplayName: user.displayName,
+    });
+    return c.json(result, 200);
+  });
+
+  v1.openapi(removeDutyRoute, async (c) => {
+    const user = c.get('authUser');
+    const { id } = c.req.valid('param');
+    const result = await removeDutyAssignment({
+      roomId: user.roomId,
+      assignmentId: id,
+      actorMemberId: user.memberId,
+      actorDisplayName: user.displayName,
+    });
+    return c.json(result, 200);
+  });
+
+  v1.openapi(exemptMemberFromDutiesRoute, async (c) => {
+    const user = c.get('authUser');
+    const body = c.req.valid('json');
+    const result = await exemptMemberFromDuties({
+      roomId: user.roomId,
+      actorMemberId: user.memberId,
+      actorDisplayName: user.displayName,
+      ...body,
+    });
+    return c.json(result, 201);
+  });
+
+  v1.openapi(swapDutyRoute, async (c) => {
+    const user = c.get('authUser');
+    const { id } = c.req.valid('param');
+    const { targetMemberId } = c.req.valid('json');
+    const result = await swapDutyAssignment({
+      roomId: user.roomId,
+      assignmentId: id,
+      targetMemberId,
+      actorMemberId: user.memberId,
+      actorDisplayName: user.displayName,
+      actorRole: user.role,
+    });
+    return c.json(result, 200);
+  });
+
+  v1.openapi(listDutySwapsRoute, async (c) => {
+    const user = c.get('authUser');
+    const result = await listRoomDutySwaps(user.roomId);
     return c.json(result, 200);
   });
 

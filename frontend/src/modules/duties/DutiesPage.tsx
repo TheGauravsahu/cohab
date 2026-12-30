@@ -1,13 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Check, ChevronDown } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, Settings2, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import {
+  autoAssignDuties,
   completeDutyAssignment,
   createDutyAssignment,
+  exemptMemberFromDuties,
   fetchDuties,
+  fetchDutyTemplates,
+  fetchDutySwaps,
+  reassignDutyAssignment,
+  removeDutyAssignment,
+  swapDutyAssignment,
 } from '@/modules/duties/api';
+import { AutoAssignDrawer } from '@/modules/duties/components/AutoAssignDrawer';
+import { ManageDutyDrawer } from '@/modules/duties/components/ManageDutyDrawer';
+import { MemberAbsenceDrawer } from '@/modules/duties/components/MemberAbsenceDrawer';
+import { SwapDutyDialog } from '@/modules/duties/components/SwapDutyDialog';
 import { fetchRoomOverview } from '@/modules/rooms/api';
 import { toUserFacingError } from '@/shared/api/error-mapper';
 import {
@@ -18,7 +29,7 @@ import {
 } from '@/shared/components/StateFeedback';
 import { useSessionStore } from '@/stores/session-store';
 
-type DutyFilter = 'ALL' | 'PENDING' | 'COMPLETED';
+type DutyFilter = 'ALL' | 'PENDING' | 'COMPLETED' | 'SWAPS_DUE';
 
 const CreateDutySchema = z.object({
   title: z.string().trim().min(2, 'Enter a duty name such as Fill drinking water.'),
@@ -30,10 +41,18 @@ const CreateDutySchema = z.object({
 export function DutiesPage() {
   const queryClient = useQueryClient();
   const sessionUser = useSessionStore((s) => s.sessionUser);
+  const isHead = sessionUser?.role === 'ROOM_HEAD';
 
   const [filter, setFilter] = useState<DutyFilter>('ALL');
-  const [selectedSwapId, setSelectedSwapId] = useState<string | null>(null);
+  const [autoAssignOpen, setAutoAssignOpen] = useState(false);
+  const [absenceDrawerOpen, setAbsenceDrawerOpen] = useState(false);
+  const [manageDutyId, setManageDutyId] = useState<string | null>(null);
+  const [swapDialogState, setSwapDialogState] = useState<{
+    readonly dutyId: string;
+    readonly initialTargetMemberId?: string;
+  } | null>(null);
   const [title, setTitle] = useState('');
+  const [selectedTemplateKey, setSelectedTemplateKey] = useState('');
   const [assignedMemberId, setAssignedMemberId] = useState('');
   const [assignedDate, setAssignedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [difficultyPoints, setDifficultyPoints] = useState('2');
@@ -45,10 +64,23 @@ export function DutiesPage() {
     retry: false,
   });
 
+  const swapsQuery = useQuery({
+    queryKey: ['duty-swaps'],
+    queryFn: fetchDutySwaps,
+    retry: false,
+  });
+
+  const templatesQuery = useQuery({
+    queryKey: ['duty-templates'],
+    queryFn: fetchDutyTemplates,
+    enabled: isHead,
+    retry: false,
+  });
+
   const roomQuery = useQuery({
     queryKey: ['room-overview'],
     queryFn: fetchRoomOverview,
-    enabled: sessionUser?.role === 'ROOM_HEAD',
+    enabled: Boolean(sessionUser),
     retry: false,
   });
 
@@ -58,10 +90,23 @@ export function DutiesPage() {
   );
 
   useEffect(() => {
-    if (members.length > 0 && !assignedMemberId) {
-      setAssignedMemberId(members[0]!.id);
+    const firstMember = members[0];
+    if (firstMember && !assignedMemberId) {
+      setAssignedMemberId(firstMember.id);
     }
   }, [members, assignedMemberId]);
+
+  useEffect(() => {
+    const templates = templatesQuery.data ?? [];
+    if (!templates.some((template) => template.key === selectedTemplateKey)) {
+      const firstTemplate = templates[0];
+      if (firstTemplate) {
+        setSelectedTemplateKey(firstTemplate.key);
+        setTitle(firstTemplate.title);
+        setDifficultyPoints(String(firstTemplate.defaultDifficultyPoints));
+      }
+    }
+  }, [selectedTemplateKey, templatesQuery.data]);
 
   const completeMutation = useMutation({
     mutationFn: completeDutyAssignment,
@@ -81,8 +126,27 @@ export function DutiesPage() {
     mutationFn: createDutyAssignment,
     onSuccess: () => {
       toast.success('Duty assigned');
-      setTitle('');
       setFormError(null);
+      void queryClient.invalidateQueries({ queryKey: ['duties'] });
+      void queryClient.invalidateQueries({ queryKey: ['duty-templates'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['room-overview'] });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
+
+  const autoAssignMutation = useMutation({
+    mutationFn: autoAssignDuties,
+    onSuccess: (result) => {
+      if (result.assignments.length === 0) {
+        toast.info('This task already has an assignment on every remaining date for that month.');
+      } else {
+        toast.success(`Assigned ${result.assignments.length} duties for the month`);
+      }
+      setAutoAssignOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['duties'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['calendar'] });
@@ -93,11 +157,87 @@ export function DutiesPage() {
     },
   });
 
+  const reassignMutation = useMutation({
+    mutationFn: reassignDutyAssignment,
+    onSuccess: (result) => {
+      toast.success(`Duty reassigned to ${result.assignment.assignedMemberName}`);
+      setManageDutyId(null);
+      void queryClient.invalidateQueries({ queryKey: ['duties'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['room-overview'] });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: removeDutyAssignment,
+    onSuccess: () => {
+      toast.success('Duty removed from the schedule');
+      setManageDutyId(null);
+      void queryClient.invalidateQueries({ queryKey: ['duties'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['room-overview'] });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
+
+  const exemptionMutation = useMutation({
+    mutationFn: exemptMemberFromDuties,
+    onSuccess: (result) => {
+      toast.success(
+        `Exemption applied. ${result.reassignedCount} pending ${result.reassignedCount === 1 ? 'duty was' : 'duties were'} redistributed.`,
+      );
+      setAbsenceDrawerOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['duties'] });
+      void queryClient.invalidateQueries({ queryKey: ['duty-templates'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['room-overview'] });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
+
+  const swapMutation = useMutation({
+    mutationFn: swapDutyAssignment,
+    onSuccess: (result) => {
+      toast.success(
+        result.resolution === 'SETTLED_DUE'
+          ? `Swapped to ${result.assignment.assignedMemberName} and settled due swap`
+          : `Swapped to ${result.assignment.assignedMemberName}`,
+      );
+      setSwapDialogState(null);
+      void queryClient.invalidateQueries({ queryKey: ['duties'] });
+      void queryClient.invalidateQueries({ queryKey: ['duty-swaps'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendar'] });
+      void queryClient.invalidateQueries({ queryKey: ['room-overview'] });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
+
   const duties = query.data ?? null;
-  const isHead = sessionUser?.role === 'ROOM_HEAD';
+  const openDues = swapsQuery.data?.openDues ?? [];
+  const activeSwapDuty = useMemo(
+    () => (swapDialogState && duties ? duties.find((d) => d.id === swapDialogState.dutyId) ?? null : null),
+    [swapDialogState, duties],
+  );
+  const activeManageDuty = useMemo(
+    () => (manageDutyId && duties ? duties.find((duty) => duty.id === manageDutyId) ?? null : null),
+    [manageDutyId, duties],
+  );
 
   const filteredDuties = useMemo(() => {
-    if (!duties) {
+    if (!duties || filter === 'SWAPS_DUE') {
       return [];
     }
     if (filter === 'ALL') {
@@ -122,6 +262,10 @@ export function DutiesPage() {
     createMutation.mutate(parsed.data);
   };
 
+  const handleAutoAssign = (templateKey: string, month: string) => {
+    autoAssignMutation.mutate({ templateKey, month });
+  };
+
   return (
     <div className="space-y-6">
       <header className="space-y-4">
@@ -134,6 +278,7 @@ export function DutiesPage() {
               { id: 'ALL', label: 'All' },
               { id: 'PENDING', label: 'Pending' },
               { id: 'COMPLETED', label: 'Completed' },
+              { id: 'SWAPS_DUE', label: `Swaps due${openDues.length ? ` (${openDues.length})` : ''}` },
             ] as const
           ).map((tab) => (
             <button
@@ -158,22 +303,58 @@ export function DutiesPage() {
 
       {isHead && members.length > 0 ? (
         <section aria-labelledby="assign-duty-heading" className="surface-card p-5 space-y-4">
-          <h2 id="assign-duty-heading" className="text-[var(--text-section)] font-semibold">
-            Assign a duty
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="assign-duty-heading" className="text-[var(--text-section)] font-semibold">
+              Assign a duty
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setAutoAssignOpen(true)} className="btn btn--compact">
+                <span>Auto-assign month</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAbsenceDrawerOpen(true)}
+                className="btn btn--compact"
+              >
+                <span>Set absence</span>
+              </button>
+            </div>
+          </div>
+          {templatesQuery.isError ? (
+            <ErrorBanner error={templatesQuery.error} onRetry={() => void templatesQuery.refetch()} />
+          ) : null}
           <form onSubmit={handleAssignDuty} noValidate className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
             <div className="space-y-1">
               <label htmlFor="duty-title" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                 Duty
               </label>
-              <input
-                id="duty-title"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Fill drinking water"
-                className="field-input field-input--pill"
-              />
+              <div className="relative">
+                <select
+                  id="duty-title"
+                  value={selectedTemplateKey}
+                  onChange={(event) => {
+                    const template = templatesQuery.data?.find((item) => item.key === event.target.value);
+                    setSelectedTemplateKey(event.target.value);
+                    if (template) {
+                      setTitle(template.title);
+                      setDifficultyPoints(String(template.defaultDifficultyPoints));
+                    }
+                  }}
+                  disabled={templatesQuery.isLoading || templatesQuery.isError}
+                  className="field-input field-input--pill appearance-none"
+                  required
+                >
+                  {(templatesQuery.data ?? []).map((template) => (
+                    <option key={template.key} value={template.key}>
+                      {template.title}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="size-4 text-[var(--color-muted)] absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
             <div className="space-y-1">
               <label htmlFor="duty-member" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
@@ -227,7 +408,16 @@ export function DutiesPage() {
 
             <div className="sm:col-span-4 flex flex-wrap items-center justify-between gap-3">
               <p className="field-helper field-helper--error">{formError ?? ''}</p>
-              <button type="submit" disabled={createMutation.isPending} className="btn btn--primary">
+              <button
+                type="submit"
+                disabled={
+                  createMutation.isPending ||
+                  templatesQuery.isLoading ||
+                  templatesQuery.isError ||
+                  !selectedTemplateKey
+                }
+                className="btn btn--primary"
+              >
                 {createMutation.isPending ? <ButtonSpinner label="Assigning..." /> : 'Assign duty'}
               </button>
             </div>
@@ -235,7 +425,77 @@ export function DutiesPage() {
         </section>
       ) : null}
 
-      {duties ? (
+      {filter === 'SWAPS_DUE' ? (
+        swapsQuery.isLoading ? (
+          <LoadingSkeleton rows={2} />
+        ) : swapsQuery.isError ? (
+          <ErrorBanner error={swapsQuery.error} onRetry={() => void swapsQuery.refetch()} />
+        ) : openDues.length === 0 ? (
+          <EmptyState
+            title="No swaps due"
+            description="Any duties owed from previous swaps will appear here."
+          />
+        ) : (
+          <section aria-labelledby="swaps-due-heading" className="surface-card p-4 space-y-3">
+            <div className="space-y-0.5">
+              <h2 id="swaps-due-heading" className="text-[var(--text-sm)] font-semibold">
+                Swaps due
+              </h2>
+              <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+                Duties owed from previous swaps. Swap the same duty back anytime to settle.
+              </p>
+            </div>
+            <ul className="space-y-2 m-0 p-0 list-none">
+              {openDues.map((due) => {
+                const matchingPendingDuty =
+                  duties?.find(
+                    (d) =>
+                      d.status === 'PENDING' &&
+                      d.assignedMemberId === due.creditorMemberId &&
+                      d.title.trim().toLowerCase().replace(/\s+/g, ' ') ===
+                        due.dutyTitle.trim().toLowerCase().replace(/\s+/g, ' ') &&
+                      (d.assignedMemberId === sessionUser?.memberId || isHead),
+                  ) ?? null;
+
+                return (
+                  <li
+                    key={due.id}
+                    className="list-card p-3 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[var(--text-sm)] font-semibold text-[var(--color-ink)] truncate">
+                        {due.debtorMemberName} owes {due.creditorMemberName}
+                      </p>
+                      <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+                        {due.dutyTitle}, {due.difficultyPoints} pts
+                      </p>
+                    </div>
+                    {matchingPendingDuty ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSwapDialogState({
+                            dutyId: matchingPendingDuty.id,
+                            initialTargetMemberId: due.debtorMemberId,
+                          })
+                        }
+                        className="btn btn--compact"
+                      >
+                        <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+                        <span>Swap back</span>
+                      </button>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full bg-[var(--color-paper-3)] text-[11px] font-semibold text-[var(--color-ink-2)]">
+                        Due
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )
+      ) : duties ? (
         filteredDuties.length === 0 ? (
           <EmptyState
             title="No duties in this view"
@@ -267,6 +527,9 @@ export function DutiesPage() {
                         </p>
                         <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
                           {duty.assignedMemberName}, {duty.difficultyPoints} pts
+                          {duty.swappedFromMemberName
+                            ? ` · Swapped from ${duty.swappedFromMemberName}`
+                            : ''}
                         </p>
                       </div>
                     </div>
@@ -292,16 +555,25 @@ export function DutiesPage() {
                           {isCompleting ? <ButtonSpinner /> : <Check className="size-4" aria-hidden="true" />}
                         </button>
                       ) : null}
-                      {duty.status === 'PENDING' ? (
+                      {duty.status === 'PENDING' &&
+                      (duty.assignedMemberId === sessionUser?.memberId || isHead) ? (
                         <button
                           type="button"
-                          onClick={() =>
-                            setSelectedSwapId((prev) => (prev === duty.id ? null : duty.id))
-                          }
+                          onClick={() => setSwapDialogState({ dutyId: duty.id })}
                           aria-label={`Swap ${duty.title}`}
                           className="icon-circle-btn size-9"
                         >
                           <ArrowLeftRight className="size-4" aria-hidden="true" />
+                        </button>
+                      ) : null}
+                      {duty.status === 'PENDING' && isHead ? (
+                        <button
+                          type="button"
+                          onClick={() => setManageDutyId(duty.id)}
+                          aria-label={`Manage ${duty.title}`}
+                          className="icon-circle-btn size-9"
+                        >
+                          <Settings2 className="size-4" aria-hidden="true" />
                         </button>
                       ) : null}
                     </div>
@@ -309,19 +581,65 @@ export function DutiesPage() {
                 );
               })}
             </ul>
-
-            {selectedSwapId ? (
-              <div role="status" className="surface-card p-4 space-y-1">
-                <p className="font-semibold text-[var(--text-sm)]">
-                  Reciprocal duty swap
-                </p>
-                <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
-                  Swaps exchange two scheduled duties atomically once your roommate accepts.
-                </p>
-              </div>
-            ) : null}
           </section>
         )
+      ) : null}
+
+      {autoAssignOpen ? (
+        <AutoAssignDrawer
+          templates={templatesQuery.data ?? []}
+          isLoading={templatesQuery.isLoading}
+          error={templatesQuery.isError ? templatesQuery.error : undefined}
+          isPending={autoAssignMutation.isPending}
+          onRetry={() => void templatesQuery.refetch()}
+          onClose={() => setAutoAssignOpen(false)}
+          onConfirm={handleAutoAssign}
+        />
+      ) : null}
+
+      {absenceDrawerOpen ? (
+        <MemberAbsenceDrawer
+          members={members}
+          isPending={exemptionMutation.isPending}
+          onClose={() => setAbsenceDrawerOpen(false)}
+          onConfirm={(memberId, startDate, endDate) =>
+            exemptionMutation.mutate({ memberId, startDate, endDate })
+          }
+        />
+      ) : null}
+
+      {activeManageDuty ? (
+        <ManageDutyDrawer
+          duty={activeManageDuty}
+          members={members}
+          isSaving={reassignMutation.isPending}
+          isRemoving={removeMutation.isPending}
+          onClose={() => setManageDutyId(null)}
+          onReassign={(targetMemberId) =>
+            reassignMutation.mutate({
+              assignmentId: activeManageDuty.id,
+              targetMemberId,
+            })
+          }
+          onRemove={() => removeMutation.mutate(activeManageDuty.id)}
+        />
+      ) : null}
+
+      {activeSwapDuty ? (
+        <SwapDutyDialog
+          duty={activeSwapDuty}
+          members={members}
+          openDues={openDues}
+          initialTargetMemberId={swapDialogState?.initialTargetMemberId}
+          isPending={swapMutation.isPending}
+          onClose={() => setSwapDialogState(null)}
+          onConfirm={(targetMemberId) =>
+            swapMutation.mutate({
+              assignmentId: activeSwapDuty.id,
+              targetMemberId,
+            })
+          }
+        />
       ) : null}
     </div>
   );

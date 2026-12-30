@@ -1,4 +1,4 @@
-import { and, desc, eq, gte } from 'drizzle-orm';
+import { and, desc, eq, gte, ne } from 'drizzle-orm';
 import { requireDb } from '../../../infrastructure/database/client.js';
 import {
   activityLogs,
@@ -38,7 +38,13 @@ export async function getDashboardSummary(roomId: string, selfMemberId: string) 
       .from(taskAssignments)
       .innerJoin(tasks, eq(taskAssignments.taskId, tasks.id))
       .innerJoin(roomMembers, eq(taskAssignments.assignedMemberId, roomMembers.id))
-      .where(and(eq(taskAssignments.roomId, roomId), eq(taskAssignments.assignedDate, today))),
+      .where(
+        and(
+          eq(taskAssignments.roomId, roomId),
+          eq(taskAssignments.assignedDate, today),
+          ne(taskAssignments.status, 'CANCELLED'),
+        ),
+      ),
     db
       .select({ id: roomMembers.id })
       .from(roomMembers)

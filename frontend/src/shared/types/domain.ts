@@ -61,6 +61,34 @@ export interface DutyAssignmentItem {
   readonly assignedDate: string;
   readonly difficultyPoints: number;
   readonly status: DutyStatus;
+  readonly swappedFromMemberId?: string;
+  readonly swappedFromMemberName?: string;
+}
+
+export interface DutyTemplateItem {
+  readonly key: string;
+  readonly title: string;
+  readonly defaultDifficultyPoints: number;
+  readonly isBuiltIn: boolean;
+}
+
+export interface DutySwapRecord {
+  readonly id: string;
+  readonly assignmentId: string;
+  readonly dutyTitle: string;
+  readonly difficultyPoints: number;
+  readonly debtorMemberId: string;
+  readonly debtorMemberName: string;
+  readonly creditorMemberId: string;
+  readonly creditorMemberName: string;
+  readonly status: 'OPEN' | 'SETTLED';
+  readonly createdAt: string;
+  readonly settledAt?: string;
+}
+
+export interface DutySwapsResponse {
+  readonly openDues: readonly DutySwapRecord[];
+  readonly history: readonly DutySwapRecord[];
 }
 
 export interface CalendarEventItem {

@@ -127,7 +127,7 @@ export function ExpensesPage() {
               <h2 id="balances-heading" className="text-[var(--text-section)] font-semibold">
                 Member balances
               </h2>
-              <ul className="space-y-2.5 m-0 p-0 list-none">
+              <ul className="space-y-2.5 m-0 p-0 mt-4 list-none">
                 {data.balances.map((row, idx) => (
                   <li
                     key={row.memberId}

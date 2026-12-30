@@ -244,7 +244,12 @@ export const taskAssignments = pgTable(
       .references(() => roomMembers.id),
     assignedDate: text('assigned_date').notNull(), // YYYY-MM-DD
     difficultyPoints: integer('difficulty_points').notNull().default(1),
-    status: text('status').$type<'PENDING' | 'COMPLETED' | 'REASSIGNED'>().notNull().default('PENDING'),
+    status: text('status')
+      .$type<'PENDING' | 'COMPLETED' | 'REASSIGNED' | 'CANCELLED'>()
+      .notNull()
+      .default('PENDING'),
+    swappedFromMemberId: uuid('swapped_from_member_id').references(() => roomMembers.id),
+    swappedAt: timestamp('swapped_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     version: integer('version').notNull().default(1),
   },
@@ -284,6 +289,45 @@ export const taskSwapRequests = pgTable(
   (table) => [
     uniqueIndex('task_swap_room_idempotency_uidx').on(table.roomId, table.idempotencyKey),
     index('task_swap_room_status_idx').on(table.roomId, table.status),
+  ],
+);
+
+export const dutySwaps = pgTable(
+  'duty_swaps',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    roomId: uuid('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    assignmentId: uuid('assignment_id')
+      .notNull()
+      .references(() => taskAssignments.id, { onDelete: 'cascade' }),
+    dutyTitle: text('duty_title').notNull(),
+    dutyTitleKey: text('duty_title_key').notNull(),
+    difficultyPoints: integer('difficulty_points').notNull().default(1),
+    debtorMemberId: uuid('debtor_member_id')
+      .notNull()
+      .references(() => roomMembers.id),
+    creditorMemberId: uuid('creditor_member_id')
+      .notNull()
+      .references(() => roomMembers.id),
+    status: text('status').$type<'OPEN' | 'SETTLED'>().notNull().default('OPEN'),
+    settledAssignmentId: uuid('settled_assignment_id').references(() => taskAssignments.id, {
+      onDelete: 'set null',
+    }),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('duty_swaps_room_status_idx').on(table.roomId, table.status),
+    index('duty_swaps_room_lookup_idx').on(
+      table.roomId,
+      table.debtorMemberId,
+      table.creditorMemberId,
+      table.dutyTitleKey,
+      table.status,
+    ),
+    check('duty_swaps_distinct_members_check', sql`${table.debtorMemberId} <> ${table.creditorMemberId}`),
   ],
 );
 

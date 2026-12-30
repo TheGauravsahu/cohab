@@ -101,9 +101,7 @@ export function ProfilePage() {
     <div className="space-y-6">
       <header className="space-y-1.5">
         <h1>Profile</h1>
-        <p className="text-[var(--text-sm)] text-[var(--color-muted)]">
-          Your personal details and account security.
-        </p>
+      
       </header>
 
       <section aria-labelledby="profile-identity-heading" className="hero-balance-card p-6">
@@ -130,7 +128,7 @@ export function ProfilePage() {
         <h2 id="personal-details-heading" className="text-[var(--text-section)] font-semibold">
           Personal details
         </h2>
-        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 m-0">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 m-0 mt-4">
           <div className="space-y-1">
             <dt className="text-[var(--text-xs)] text-[var(--color-muted)] font-medium">Display name</dt>
             <dd className="m-0 text-[var(--text-sm)] font-semibold text-[var(--color-ink)]">
@@ -164,9 +162,7 @@ export function ProfilePage() {
             <h2 id="change-password-heading" className="text-[var(--text-section)] font-semibold">
               Change password
             </h2>
-            <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
-              Verify your current password before setting a new one.
-            </p>
+          
           </div>
           <button
             type="button"

@@ -57,6 +57,13 @@ describe('API CORS, health, and OpenAPI docs', () => {
     expect(spec.paths['/api/v1/auth/change-password']).toBeDefined();
     expect(spec.paths['/api/v1/rooms/current/expenses']).toBeDefined();
     expect(spec.paths['/api/v1/rooms/current/duties']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/templates']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/auto-assign']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/assignments/{id}/reassign']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/assignments/{id}']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/exemptions']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/swaps']).toBeDefined();
+    expect(spec.paths['/api/v1/rooms/current/duties/assignments/{id}/swap']).toBeDefined();
 
     const docsRes = await app.request('/docs');
     expect(docsRes.status).toBe(200);
