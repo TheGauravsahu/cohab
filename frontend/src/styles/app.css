@@ -180,6 +180,8 @@
 select.field-input {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
+  background-image: none;
   height: 46px;
   padding: var(--space-sm) var(--space-xl) var(--space-sm) var(--space-md);
   line-height: 1.4;
