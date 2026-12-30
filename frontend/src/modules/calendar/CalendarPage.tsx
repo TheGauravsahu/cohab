@@ -10,18 +10,16 @@ import {
   ErrorBanner,
   LoadingSkeleton,
 } from '@/shared/components/StateFeedback';
-import { CONCEPT_CALENDAR_EVENTS } from '@/shared/data/concept-preview';
 import type { CalendarEventItem } from '@/shared/types/domain';
-import { useSessionStore } from '@/stores/session-store';
 
 type CalendarView = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'AGENDA';
 
 const VIEWS: readonly { readonly id: CalendarView; readonly label: string }[] = [
+  { id: 'AGENDA', label: 'Agenda' },
   { id: 'DAILY', label: 'Daily' },
   { id: 'WEEKLY', label: 'Weekly' },
   { id: 'MONTHLY', label: 'Monthly' },
   { id: 'YEARLY', label: 'Yearly' },
-  { id: 'AGENDA', label: 'Agenda' },
 ];
 
 const KIND_LABELS: Record<CalendarEventItem['kind'], string> = {
@@ -41,9 +39,6 @@ const CreateEventSchema = z.object({
 
 export function CalendarPage() {
   const queryClient = useQueryClient();
-  const isPreviewConceptEnabled = useSessionStore((s) => s.isPreviewConceptEnabled);
-  const setPreviewConceptEnabled = useSessionStore((s) => s.setPreviewConceptEnabled);
-  const sessionUser = useSessionStore((s) => s.sessionUser);
 
   const [view, setView] = useState<CalendarView>('AGENDA');
   const [title, setTitle] = useState('');
@@ -54,7 +49,6 @@ export function CalendarPage() {
   const query = useQuery({
     queryKey: ['calendar', view],
     queryFn: () => fetchCalendarFeed(view),
-    enabled: !isPreviewConceptEnabled,
     retry: false,
   });
 
@@ -72,7 +66,7 @@ export function CalendarPage() {
     },
   });
 
-  const events = isPreviewConceptEnabled ? CONCEPT_CALENDAR_EVENTS : (query.data ?? null);
+  const events = query.data ?? null;
 
   const handleAddEvent = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -87,15 +81,9 @@ export function CalendarPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--color-rule)] pb-4">
-        <div className="space-y-1">
-          <h1>Shared calendar</h1>
-          <p className="text-[var(--text-sm)] text-[var(--color-muted)]">
-            Duties, bill deadlines, unavailability, and dynamically resolved state holidays.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Calendar view">
+      <header className="space-y-4">
+        <h1>Calendar</h1>
+        <div className="mt-3 flex gap-1.5 overflow-x-auto no-scrollbar pb-1" role="tablist" aria-label="Calendar view">
           {VIEWS.map((item) => (
             <button
               key={item.id}
@@ -103,7 +91,7 @@ export function CalendarPage() {
               role="tab"
               aria-selected={view === item.id}
               onClick={() => setView(item.id)}
-              className={`btn min-h-9 px-3 text-[var(--text-xs)] ${view === item.id ? 'btn--primary' : ''}`}
+              className={`btn btn--compact px-2.5 ${view === item.id ? 'btn--primary' : ''}`}
             >
               {item.label}
             </button>
@@ -111,77 +99,65 @@ export function CalendarPage() {
         </div>
       </header>
 
-      {!isPreviewConceptEnabled && query.isLoading ? <LoadingSkeleton rows={4} /> : null}
+      {query.isLoading ? <LoadingSkeleton rows={4} /> : null}
 
-      {!isPreviewConceptEnabled && query.isError ? (
-        <ErrorBanner
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          extraAction={
-            <button
-              type="button"
-              onClick={() => setPreviewConceptEnabled(true)}
-              className="btn"
+      {query.isError ? (
+        <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
+      ) : null}
+
+      <section aria-labelledby="add-event-heading" className="surface-card p-5 space-y-4">
+        <h2 id="add-event-heading" className="text-[var(--text-section)] font-semibold">
+          Add reminder or event
+        </h2>
+        <form onSubmit={handleAddEvent} noValidate className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div className="space-y-1">
+            <label htmlFor="cal-title" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
+              Title
+            </label>
+            <input
+              id="cal-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Rent payment deadline"
+              className="field-input"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="cal-type" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
+              Type
+            </label>
+            <select
+              id="cal-type"
+              value={eventType}
+              onChange={(e) => setEventType(e.target.value as 'BILL_DEADLINE' | 'ROOM_EVENT')}
+              className="field-input"
             >
-              Preview Room 404 concept
+              <option value="BILL_DEADLINE">Bill deadline</option>
+              <option value="ROOM_EVENT">Room event</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="cal-date" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
+              Date
+            </label>
+            <input
+              id="cal-date"
+              type="date"
+              value={eventDate}
+              onChange={(e) => setEventDate(e.target.value)}
+              className="field-input font-mono-num"
+            />
+          </div>
+
+          <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="field-helper field-helper--error">{formError ?? ''}</p>
+            <button type="submit" disabled={createMutation.isPending} className="btn btn--primary">
+              {createMutation.isPending ? <ButtonSpinner label="Saving..." /> : 'Add to calendar'}
             </button>
-          }
-        />
-      ) : null}
-
-      {!isPreviewConceptEnabled && sessionUser ? (
-        <section aria-labelledby="add-event-heading" className="surface-panel p-5 space-y-4">
-          <h2 id="add-event-heading">Add reminder or event</h2>
-          <form onSubmit={handleAddEvent} noValidate className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-            <div className="space-y-1">
-              <label htmlFor="cal-title" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
-                Title
-              </label>
-              <input
-                id="cal-title"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Rent payment deadline"
-                className="field-input"
-              />
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="cal-type" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
-                Type
-              </label>
-              <select
-                id="cal-type"
-                value={eventType}
-                onChange={(e) => setEventType(e.target.value as 'BILL_DEADLINE' | 'ROOM_EVENT')}
-                className="field-input"
-              >
-                <option value="BILL_DEADLINE">Bill deadline</option>
-                <option value="ROOM_EVENT">Room event</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="cal-date" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
-                Date
-              </label>
-              <input
-                id="cal-date"
-                type="date"
-                value={eventDate}
-                onChange={(e) => setEventDate(e.target.value)}
-                className="field-input font-mono-num"
-              />
-            </div>
-
-            <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-3">
-              <p className="field-helper field-helper--error">{formError ?? ''}</p>
-              <button type="submit" disabled={createMutation.isPending} className="btn btn--primary">
-                {createMutation.isPending ? <ButtonSpinner label="Saving..." /> : 'Add to calendar'}
-              </button>
-            </div>
-          </form>
-        </section>
-      ) : null}
+          </div>
+        </form>
+      </section>
 
       {events ? (
         events.length === 0 ? (
@@ -191,21 +167,41 @@ export function CalendarPage() {
           />
         ) : (
           <section className="space-y-3">
-            <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
-              Active view: {VIEWS.find((v) => v.id === view)?.label}
-            </p>
-            <ul className="ruled-list m-0 p-0 list-none">
+            <ul className="space-y-2.5 m-0 p-0 list-none">
               {events.map((eventItem) => (
-                <li key={eventItem.id} className="py-3.5 flex items-start justify-between gap-4">
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="font-medium text-[var(--color-ink)]">{eventItem.title}</p>
-                    <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
-                      <span className="font-mono-num">{eventItem.date}</span>
-                      {eventItem.assigneeName ? `, ${eventItem.assigneeName}` : ''}
-                      {eventItem.subtitle ? `: ${eventItem.subtitle}` : ''}
-                    </p>
+                <li
+                  key={eventItem.id}
+                  className="list-card p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="icon-tile size-11 flex-col shrink-0">
+                      <span className="text-[10px] font-medium text-[var(--color-muted)]">
+                        {eventItem.date.slice(5, 7)}
+                      </span>
+                      <span className="text-[var(--text-sm)] font-bold leading-none font-mono-num">
+                        {eventItem.date.slice(8)}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[var(--text-sm)] font-semibold text-[var(--color-ink)] truncate">
+                        {eventItem.title}
+                      </p>
+                      <p className="text-[var(--text-xs)] text-[var(--color-muted)] truncate">
+                        {eventItem.assigneeName ? `${eventItem.assigneeName}` : ''}
+                        {eventItem.assigneeName && eventItem.subtitle ? ', ' : ''}
+                        {eventItem.subtitle ?? ''}
+                      </p>
+                    </div>
                   </div>
-                  <span className="text-[var(--text-xs)] font-medium text-[var(--color-ink-2)] shrink-0">
+                  <span
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
+                      eventItem.kind === 'HOLIDAY'
+                        ? 'bg-[var(--color-peach-soft)] text-[var(--color-ink)]'
+                        : eventItem.kind === 'BILL_DEADLINE'
+                          ? 'bg-[var(--color-sky-soft)] text-[var(--color-ink)]'
+                          : 'bg-[var(--color-paper-3)] text-[var(--color-ink-2)]'
+                    }`}
+                  >
                     {KIND_LABELS[eventItem.kind]}
                   </span>
                 </li>

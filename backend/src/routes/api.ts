@@ -1,7 +1,7 @@
-import { Hono } from 'hono';
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { Scalar } from '@scalar/hono-api-reference';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { cors } from 'hono/cors';
-import { z } from 'zod';
 import { backendEnv } from '../config/env.js';
 import { checkDatabaseHealth } from '../infrastructure/database/client.js';
 import {
@@ -35,79 +35,24 @@ import {
 } from '../modules/rooms/services/room-service.js';
 import { recordSettlement } from '../modules/settlements/services/settlement-service.js';
 import { AppError } from '../shared/types/errors.js';
-
-const RegisterHeadBodySchema = z.object({
-  roomName: z.string().trim().min(2).max(80),
-  stateCode: z.string().trim().min(2).max(8),
-  displayName: z.string().trim().min(2).max(60),
-  username: z.string().trim().min(2).max(40),
-  password: z.string().min(8).max(128),
-});
-
-const LoginBodySchema = z.object({
-  username: z.string().trim().min(2).max(40),
-  password: z.string().min(6).max(128),
-});
-
-const AddMemberBodySchema = z.object({
-  displayName: z.string().trim().min(2).max(60),
-  username: z.string().trim().min(2).max(40),
-  password: z.string().min(6).max(128),
-});
-
-const CreateExpenseBodySchema = z.object({
-  title: z.string().trim().min(2).max(120),
-  amountPaise: z.number().int().positive(),
-  categoryName: z.string().trim().min(1).max(60),
-  paidByMemberId: z.string().uuid(),
-  participantIds: z.array(z.string().uuid()).min(1),
-  participantSplits: z
-    .array(
-      z.object({
-        memberId: z.string().uuid(),
-        value: z.number().nonnegative().optional(),
-      }),
-    )
-    .optional(),
-  splitMethod: z.enum(['EQUAL', 'UNEQUAL', 'PERCENTAGE', 'EXACT']).default('EQUAL'),
-  occurredAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  notes: z.string().max(500).optional(),
-  idempotencyKey: z.string().min(8).max(120),
-});
-
-const CreateDutyBodySchema = z.object({
-  title: z.string().trim().min(2).max(80),
-  assignedMemberId: z.string().uuid(),
-  assignedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  difficultyPoints: z.number().int().min(1).max(10).default(1),
-});
-
-const CreateCalendarEventBodySchema = z.object({
-  title: z.string().trim().min(2).max(100),
-  eventType: z.enum(['BILL_DEADLINE', 'ROOM_EVENT']),
-  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  subtitle: z.string().max(200).optional(),
-});
-
-const RecordSettlementBodySchema = z.object({
-  fromMemberId: z.string().uuid(),
-  toMemberId: z.string().uuid(),
-  amountPaise: z.number().int().positive(),
-  billingMonth: z.string().regex(/^\d{4}-\d{2}$/),
-  idempotencyKey: z.string().min(8).max(120),
-});
-
-function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
-  const result = schema.safeParse(data);
-  if (!result.success) {
-    throw new AppError({
-      code: 'VALIDATION_ERROR',
-      message: result.error.issues[0]?.message ?? 'Invalid request payload.',
-      httpStatus: 400,
-    });
-  }
-  return result.data;
-}
+import {
+  AddMemberBodySchema,
+  CalendarEventSchema,
+  CreateCalendarEventBodySchema,
+  CreateDutyBodySchema,
+  CreateExpenseBodySchema,
+  DashboardResponseSchema,
+  DutyAssignmentSchema,
+  ErrorResponseSchema,
+  ExpensesOverviewResponseSchema,
+  HealthResponseSchema,
+  LoginBodySchema,
+  RecordSettlementBodySchema,
+  RegisterHeadBodySchema,
+  RoomMemberSchema,
+  RoomOverviewResponseSchema,
+  SessionUserSchema,
+} from './schemas.js';
 
 function getSessionCookieOptions() {
   return {
@@ -119,16 +64,341 @@ function getSessionCookieOptions() {
   };
 }
 
+function buildAllowedOrigins(): Set<string> {
+  const configured = backendEnv.frontendOrigin
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/$/, ''))
+    .filter((origin) => origin.length > 0);
+
+  if (!backendEnv.isProduction) {
+    configured.push('http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173');
+  }
+
+  return new Set(configured);
+}
+
+const healthRoute = createRoute({
+  method: 'get',
+  path: '/health',
+  tags: ['System'],
+  summary: 'Check API and Neon PostgreSQL health',
+  responses: {
+    200: {
+      description: 'Service health status',
+      content: { 'application/json': { schema: HealthResponseSchema } },
+    },
+  },
+});
+
+const registerHeadRoute = createRoute({
+  method: 'post',
+  path: '/auth/register-head',
+  tags: ['Auth'],
+  summary: 'Register a Room Head and create a private room',
+  request: {
+    body: { content: { 'application/json': { schema: RegisterHeadBodySchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Room and Room Head account created',
+      content: { 'application/json': { schema: z.object({ user: SessionUserSchema }) } },
+    },
+    400: { description: 'Validation error', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    409: { description: 'Username conflict', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+});
+
+const loginRoute = createRoute({
+  method: 'post',
+  path: '/auth/login',
+  tags: ['Auth'],
+  summary: 'Sign in as a Member or Room Head',
+  request: {
+    body: { content: { 'application/json': { schema: LoginBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Authenticated session created',
+      content: { 'application/json': { schema: z.object({ user: SessionUserSchema }) } },
+    },
+    401: { description: 'Invalid credentials', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+});
+
+const logoutRoute = createRoute({
+  method: 'post',
+  path: '/auth/logout',
+  tags: ['Auth'],
+  summary: 'Sign out and revoke active session',
+  responses: {
+    200: {
+      description: 'Session revoked',
+      content: { 'application/json': { schema: z.object({ ok: z.boolean() }) } },
+    },
+  },
+});
+
+const meRoute = createRoute({
+  method: 'get',
+  path: '/auth/me',
+  tags: ['Auth'],
+  summary: 'Get current authenticated room member',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireAuth] as const,
+  responses: {
+    200: {
+      description: 'Authenticated user context',
+      content: { 'application/json': { schema: z.object({ user: SessionUserSchema }) } },
+    },
+    401: { description: 'Not authenticated', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+});
+
+const dashboardRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/dashboard',
+  tags: ['Rooms'],
+  summary: 'Get member net balance and today duties',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Room dashboard summary',
+      content: { 'application/json': { schema: DashboardResponseSchema } },
+    },
+    401: { description: 'Not authenticated', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+});
+
+const roomOverviewRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/overview',
+  tags: ['Rooms'],
+  summary: 'Get room KPIs, members directory, and activity log',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Room overview',
+      content: { 'application/json': { schema: RoomOverviewResponseSchema } },
+    },
+    401: { description: 'Not authenticated', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+});
+
+const addMemberRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/members',
+  tags: ['Members'],
+  summary: 'Add a roommate account (Room Head only)',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireRoomHead] as const,
+  request: {
+    body: { content: { 'application/json': { schema: AddMemberBodySchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Member added',
+      content: { 'application/json': { schema: z.object({ member: RoomMemberSchema }) } },
+    },
+    403: { description: 'Room Head required', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    409: { description: 'Username taken', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+});
+
+const listExpensesRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/expenses',
+  tags: ['Expenses'],
+  summary: 'List room expenses, member balances, and simplified settlements',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Expenses overview',
+      content: { 'application/json': { schema: ExpensesOverviewResponseSchema } },
+    },
+  },
+});
+
+const createExpenseRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/expenses',
+  tags: ['Expenses'],
+  summary: 'Create a shared expense with integer-paise split calculation',
+  security: [{ cookieAuth: [] }],
+  request: {
+    body: { content: { 'application/json': { schema: CreateExpenseBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Deduplicated idempotent expense',
+      content: {
+        'application/json': {
+          schema: z.object({ expenseId: z.string().uuid(), deduplicated: z.boolean() }),
+        },
+      },
+    },
+    201: {
+      description: 'Expense created',
+      content: {
+        'application/json': {
+          schema: z.object({ expenseId: z.string().uuid(), deduplicated: z.boolean() }),
+        },
+      },
+    },
+  },
+});
+
+const recordSettlementRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/settlements',
+  tags: ['Settlements'],
+  summary: 'Record a verified partial or full settlement payment',
+  security: [{ cookieAuth: [] }],
+  request: {
+    body: { content: { 'application/json': { schema: RecordSettlementBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Deduplicated settlement',
+      content: {
+        'application/json': {
+          schema: z.object({ settlementId: z.string().uuid(), deduplicated: z.boolean() }),
+        },
+      },
+    },
+    201: {
+      description: 'Settlement recorded',
+      content: {
+        'application/json': {
+          schema: z.object({ settlementId: z.string().uuid(), deduplicated: z.boolean() }),
+        },
+      },
+    },
+  },
+});
+
+const listDutiesRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/duties',
+  tags: ['Duties'],
+  summary: 'List scheduled room duty assignments',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Duty assignments list',
+      content: { 'application/json': { schema: z.array(DutyAssignmentSchema) } },
+    },
+  },
+});
+
+const createDutyRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/duties/assignments',
+  tags: ['Duties'],
+  summary: 'Assign a duty to a roommate (Room Head only)',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireRoomHead] as const,
+  request: {
+    body: { content: { 'application/json': { schema: CreateDutyBodySchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Duty assignment created',
+      content: { 'application/json': { schema: z.object({ assignment: DutyAssignmentSchema }) } },
+    },
+  },
+});
+
+const completeDutyRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/duties/assignments/{id}/complete',
+  tags: ['Duties'],
+  summary: 'Mark a duty assignment completed',
+  security: [{ cookieAuth: [] }],
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+  },
+  responses: {
+    200: {
+      description: 'Duty marked completed',
+      content: {
+        'application/json': {
+          schema: z.object({ id: z.string().uuid(), status: z.literal('COMPLETED') }),
+        },
+      },
+    },
+  },
+});
+
+const listCalendarRoute = createRoute({
+  method: 'get',
+  path: '/rooms/current/calendar',
+  tags: ['Calendar'],
+  summary: 'Get unified room calendar (duties, bill deadlines, events, dynamic holidays)',
+  security: [{ cookieAuth: [] }],
+  responses: {
+    200: {
+      description: 'Calendar events feed',
+      content: { 'application/json': { schema: z.array(CalendarEventSchema) } },
+    },
+  },
+});
+
+const createCalendarEventRoute = createRoute({
+  method: 'post',
+  path: '/rooms/current/calendar/events',
+  tags: ['Calendar'],
+  summary: 'Add a bill deadline or custom room event',
+  security: [{ cookieAuth: [] }],
+  request: {
+    body: { content: { 'application/json': { schema: CreateCalendarEventBodySchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Calendar event added',
+      content: { 'application/json': { schema: z.object({ event: CalendarEventSchema }) } },
+    },
+  },
+});
+
 export function createApiApp() {
-  const app = new Hono<{ Variables: AppVariables }>();
+  const app = new OpenAPIHono<{ Variables: AppVariables }>({
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        return c.json(
+          {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: result.error.issues[0]?.message ?? 'Invalid request payload.',
+            },
+          },
+          400,
+        );
+      }
+      return undefined;
+    },
+  });
+
+  const allowedOrigins = buildAllowedOrigins();
 
   app.use(
     '*',
     cors({
-      origin: backendEnv.frontendOrigin,
+      origin: (origin) => {
+        if (!origin) {
+          return backendEnv.frontendOrigin.replace(/\/$/, '');
+        }
+        const normalized = origin.replace(/\/$/, '');
+        if (
+          !backendEnv.isProduction &&
+          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)
+        ) {
+          return normalized;
+        }
+        return allowedOrigins.has(normalized) ? normalized : null;
+      },
       credentials: true,
       allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type'],
+      allowHeaders: ['Content-Type', 'Authorization'],
     }),
   );
 
@@ -147,63 +417,87 @@ export function createApiApp() {
     );
   });
 
-  app.get('/health', async (c) => {
-    const database = await checkDatabaseHealth();
-    return c.json({
-      status: 'ok',
-      service: 'cohab-backend',
-      database,
-      timestamp: new Date().toISOString(),
-    });
+  app.openAPIRegistry.registerComponent('securitySchemes', 'cookieAuth', {
+    type: 'apiKey',
+    in: 'cookie',
+    name: SESSION_COOKIE_NAME,
+    description: 'HTTP-only room session cookie issued on /api/v1/auth/login or /api/v1/auth/register-head',
   });
 
-  const v1 = new Hono<{ Variables: AppVariables }>();
+  app.openapi(healthRoute, async (c) => {
+    const database = await checkDatabaseHealth();
+    return c.json(
+      {
+        status: 'ok',
+        service: 'cohab-backend',
+        database,
+        timestamp: new Date().toISOString(),
+      },
+      200,
+    );
+  });
 
-  v1.post('/auth/register-head', async (c) => {
-    const body = parseOrThrow(RegisterHeadBodySchema, await c.req.json());
+  const v1 = new OpenAPIHono<{ Variables: AppVariables }>({
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        return c.json(
+          {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: result.error.issues[0]?.message ?? 'Invalid request payload.',
+            },
+          },
+          400,
+        );
+      }
+      return undefined;
+    },
+  });
+
+  v1.openapi(registerHeadRoute, async (c) => {
+    const body = c.req.valid('json');
     const result = await registerRoomHead(body);
     setCookie(c, SESSION_COOKIE_NAME, result.sessionToken, getSessionCookieOptions());
     return c.json({ user: result.user }, 201);
   });
 
-  v1.post('/auth/login', async (c) => {
-    const body = parseOrThrow(LoginBodySchema, await c.req.json());
+  v1.openapi(loginRoute, async (c) => {
+    const body = c.req.valid('json');
     const result = await loginMember(body);
     setCookie(c, SESSION_COOKIE_NAME, result.sessionToken, getSessionCookieOptions());
-    return c.json({ user: result.user });
+    return c.json({ user: result.user }, 200);
   });
 
-  v1.post('/auth/logout', async (c) => {
+  v1.openapi(logoutRoute, async (c) => {
     const rawToken = getCookie(c, SESSION_COOKIE_NAME);
     if (rawToken) {
       await revokeSession(rawToken);
     }
     deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
-    return c.json({ ok: true });
+    return c.json({ ok: true }, 200);
   });
 
-  v1.use('/auth/me', requireAuth);
-  v1.get('/auth/me', (c) => {
-    return c.json({ user: c.get('authUser') });
+  v1.openapi(meRoute, (c) => {
+    return c.json({ user: c.get('authUser') }, 200);
   });
 
   v1.use('/rooms/current/*', requireAuth);
 
-  v1.get('/rooms/current/dashboard', async (c) => {
+  v1.openapi(dashboardRoute, async (c) => {
     const user = c.get('authUser');
     const summary = await getDashboardSummary(user.roomId, user.memberId);
-    return c.json(summary);
+    return c.json(summary, 200);
   });
 
-  v1.get('/rooms/current/overview', async (c) => {
+  v1.openapi(roomOverviewRoute, async (c) => {
     const user = c.get('authUser');
     const overview = await getRoomOverview(user.roomId);
-    return c.json(overview);
+    return c.json(overview, 200);
   });
 
-  v1.post('/rooms/current/members', requireRoomHead, async (c) => {
+  v1.openapi(addMemberRoute, async (c) => {
     const user = c.get('authUser');
-    const body = parseOrThrow(AddMemberBodySchema, await c.req.json());
+    const body = c.req.valid('json');
     const member = await addRoomMember({
       roomId: user.roomId,
       actorMemberId: user.memberId,
@@ -213,15 +507,15 @@ export function createApiApp() {
     return c.json({ member }, 201);
   });
 
-  v1.get('/rooms/current/expenses', async (c) => {
+  v1.openapi(listExpensesRoute, async (c) => {
     const user = c.get('authUser');
     const overview = await getRoomExpensesOverview(user.roomId);
-    return c.json(overview);
+    return c.json(overview, 200);
   });
 
-  v1.post('/rooms/current/expenses', async (c) => {
+  v1.openapi(createExpenseRoute, async (c) => {
     const user = c.get('authUser');
-    const body = parseOrThrow(CreateExpenseBodySchema, await c.req.json());
+    const body = c.req.valid('json');
     const result = await createRoomExpense({
       roomId: user.roomId,
       actorMemberId: user.memberId,
@@ -231,9 +525,9 @@ export function createApiApp() {
     return c.json(result, result.deduplicated ? 200 : 201);
   });
 
-  v1.post('/rooms/current/settlements', async (c) => {
+  v1.openapi(recordSettlementRoute, async (c) => {
     const user = c.get('authUser');
-    const body = parseOrThrow(RecordSettlementBodySchema, await c.req.json());
+    const body = c.req.valid('json');
     const result = await recordSettlement({
       roomId: user.roomId,
       actorMemberId: user.memberId,
@@ -242,15 +536,15 @@ export function createApiApp() {
     return c.json(result, result.deduplicated ? 200 : 201);
   });
 
-  v1.get('/rooms/current/duties', async (c) => {
+  v1.openapi(listDutiesRoute, async (c) => {
     const user = c.get('authUser');
     const duties = await listRoomDuties(user.roomId);
-    return c.json(duties);
+    return c.json(duties, 200);
   });
 
-  v1.post('/rooms/current/duties/assignments', requireRoomHead, async (c) => {
+  v1.openapi(createDutyRoute, async (c) => {
     const user = c.get('authUser');
-    const body = parseOrThrow(CreateDutyBodySchema, await c.req.json());
+    const body = c.req.valid('json');
     const assignment = await createRoomDutyAssignment({
       roomId: user.roomId,
       actorMemberId: user.memberId,
@@ -260,27 +554,27 @@ export function createApiApp() {
     return c.json({ assignment }, 201);
   });
 
-  v1.post('/rooms/current/duties/assignments/:id/complete', async (c) => {
+  v1.openapi(completeDutyRoute, async (c) => {
     const user = c.get('authUser');
-    const assignmentId = c.req.param('id');
+    const { id } = c.req.valid('param');
     const result = await completeDutyAssignment({
       roomId: user.roomId,
-      assignmentId,
+      assignmentId: id,
       actorMemberId: user.memberId,
       actorDisplayName: user.displayName,
     });
-    return c.json(result);
+    return c.json(result, 200);
   });
 
-  v1.get('/rooms/current/calendar', async (c) => {
+  v1.openapi(listCalendarRoute, async (c) => {
     const user = c.get('authUser');
     const events = await getRoomCalendarFeed(user.roomId);
-    return c.json(events);
+    return c.json(events, 200);
   });
 
-  v1.post('/rooms/current/calendar/events', async (c) => {
+  v1.openapi(createCalendarEventRoute, async (c) => {
     const user = c.get('authUser');
-    const body = parseOrThrow(CreateCalendarEventBodySchema, await c.req.json());
+    const body = c.req.valid('json');
     const eventItem = await createRoomCalendarEvent({
       roomId: user.roomId,
       actorMemberId: user.memberId,
@@ -291,6 +585,31 @@ export function createApiApp() {
   });
 
   app.route('/api/v1', v1);
+
+  app.doc31('/openapi.json', {
+    openapi: '3.1.0',
+    info: {
+      title: 'Cohab API',
+      version: '1.0.0',
+      description:
+        'Shared room, expense splitting, settlement simplification, duty rotation, and calendar API.',
+    },
+    servers: [
+      {
+        url: `http://localhost:${backendEnv.port}`,
+        description: 'Local development server',
+      },
+    ],
+  });
+
+  app.get(
+    '/docs',
+    Scalar({
+      url: '/openapi.json',
+      theme: 'saturn',
+      pageTitle: 'Cohab API Reference',
+    }),
+  );
 
   return app;
 }

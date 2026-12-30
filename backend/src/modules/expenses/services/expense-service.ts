@@ -127,8 +127,8 @@ export async function getRoomExpensesOverview(roomId: string) {
 
   return {
     expenses: mappedExpenses,
-    balances,
-    suggestedSettlements,
+    balances: [...balances],
+    suggestedSettlements: [...suggestedSettlements],
   };
 }
 

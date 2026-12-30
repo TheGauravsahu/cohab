@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import {
-  addRoomMember,
-  fetchRoomOverview,
-  type RoomOverviewResponse,
-} from '@/modules/rooms/api';
+import { logoutUser } from '@/modules/auth/api';
+import { addRoomMember, fetchRoomOverview } from '@/modules/rooms/api';
 import { toUserFacingError } from '@/shared/api/error-mapper';
+import { AvatarCircle } from '@/shared/components/AvatarBadge';
 import {
   ButtonSpinner,
   EmptyState,
@@ -15,11 +15,6 @@ import {
   PermissionDeniedState,
   RoomSkeleton,
 } from '@/shared/components/StateFeedback';
-import {
-  CONCEPT_ACTIVITY,
-  CONCEPT_MEMBERS,
-  CONCEPT_ROOM_SUMMARY,
-} from '@/shared/data/concept-preview';
 import { formatInrFromPaise } from '@/shared/utils/money';
 import { useSessionStore } from '@/stores/session-store';
 
@@ -30,10 +25,10 @@ const AddMemberSchema = z.object({
 });
 
 export function RoomPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const isPreviewConceptEnabled = useSessionStore((s) => s.isPreviewConceptEnabled);
-  const setPreviewConceptEnabled = useSessionStore((s) => s.setPreviewConceptEnabled);
   const sessionUser = useSessionStore((s) => s.sessionUser);
+  const clearSession = useSessionStore((s) => s.clearSession);
 
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -43,7 +38,6 @@ export function RoomPage() {
   const query = useQuery({
     queryKey: ['room-overview'],
     queryFn: fetchRoomOverview,
-    enabled: !isPreviewConceptEnabled,
     retry: false,
   });
 
@@ -63,15 +57,22 @@ export function RoomPage() {
     },
   });
 
-  const data: RoomOverviewResponse | null = isPreviewConceptEnabled
-    ? {
-        room: CONCEPT_ROOM_SUMMARY,
-        members: CONCEPT_MEMBERS,
-        activity: CONCEPT_ACTIVITY,
-      }
-    : (query.data ?? null);
+  const logoutMutation = useMutation({
+    mutationFn: logoutUser,
+    onSuccess: () => {
+      clearSession(() => {
+        queryClient.clear();
+      });
+      toast.success('Signed out');
+      void navigate({ to: '/login', replace: true });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
 
-  const isHead = isPreviewConceptEnabled || sessionUser?.role === 'ROOM_HEAD';
+  const data = query.data ?? null;
+  const isHead = sessionUser?.role === 'ROOM_HEAD';
 
   const handleAddMember = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -86,69 +87,41 @@ export function RoomPage() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1 border-b border-[var(--color-rule)] pb-4">
-        <h1>Room management</h1>
-        <p className="text-[var(--text-sm)] text-[var(--color-muted)]">
-          Roommates, Room Head controls, and transparent activity history.
-        </p>
-      </header>
+      {query.isLoading ? <RoomSkeleton /> : null}
 
-      {!isPreviewConceptEnabled && query.isLoading ? <RoomSkeleton /> : null}
-
-      {!isPreviewConceptEnabled && query.isError ? (
-        <ErrorBanner
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          extraAction={
-            <button
-              type="button"
-              onClick={() => setPreviewConceptEnabled(true)}
-              className="btn"
-            >
-              Preview Room 404 concept
-            </button>
-          }
-        />
+      {query.isError ? (
+        <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
 
       {data ? (
         <>
-          <section aria-labelledby="kpis-heading" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <h2 id="kpis-heading" className="sr-only">Room summary figures</h2>
-            <div className="surface-panel p-4">
-              <p className="text-[var(--text-xs)] text-[var(--color-muted)]">Total members</p>
-              <p className="mt-1 text-[var(--text-xl)] font-semibold font-mono-num">
-                {data.room.memberCount}
-              </p>
+          <section aria-labelledby="room-hero-heading" className="hero-balance-card p-6 text-center space-y-3">
+            <div className="flex justify-center">
+              <AvatarCircle name={data.room.name} size="lg" />
             </div>
-            <div className="surface-panel p-4">
-              <p className="text-[var(--text-xs)] text-[var(--color-muted)]">Monthly expenses</p>
-              <p className="mt-1 text-[var(--text-xl)] font-semibold font-mono-num">
+            <div className="space-y-1">
+              <h1 id="room-hero-heading" className="mx-auto text-[var(--text-xl)] font-semibold">
+                {data.room.name}
+              </h1>
+              <p className="font-display text-[2rem] leading-tight font-bold font-mono-num">
                 {formatInrFromPaise(data.room.monthlyExpensesPaise)}
               </p>
-            </div>
-            <div className="surface-panel p-4">
-              <p className="text-[var(--text-xs)] text-[var(--color-muted)]">Pending duties</p>
-              <p className="mt-1 text-[var(--text-xl)] font-semibold font-mono-num">
-                {data.room.pendingDutiesCount}
-              </p>
-            </div>
-            <div className="surface-panel p-4">
-              <p className="text-[var(--text-xs)] text-[var(--color-muted)]">Pending requests</p>
-              <p className="mt-1 text-[var(--text-xl)] font-semibold font-mono-num">
-                {data.room.pendingRequestsCount}
+              <p className="text-[var(--text-xs)] opacity-80">
+                Monthly room spend ({data.room.memberCount} members, {data.room.pendingDutiesCount} pending duties)
               </p>
             </div>
           </section>
 
           {!isHead ? <PermissionDeniedState featureName="Room Head settings and member provisioning" /> : null}
 
-          {isHead && !isPreviewConceptEnabled ? (
-            <section aria-labelledby="add-member-heading" className="surface-panel p-5 space-y-4">
-              <h2 id="add-member-heading">Add roommate account</h2>
+          {isHead ? (
+            <section aria-labelledby="add-member-heading" className="surface-card p-5 space-y-4">
+              <h2 id="add-member-heading" className="text-[var(--text-section)] font-semibold">
+                Add roommate account
+              </h2>
               <form onSubmit={handleAddMember} noValidate className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                 <div className="space-y-1">
-                  <label htmlFor="m-name" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+                  <label htmlFor="m-name" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                     Name
                   </label>
                   <input
@@ -161,7 +134,7 @@ export function RoomPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="m-user" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+                  <label htmlFor="m-user" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                     Username
                   </label>
                   <input
@@ -174,7 +147,7 @@ export function RoomPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="m-pass" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+                  <label htmlFor="m-pass" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                     Initial password
                   </label>
                   <input
@@ -204,21 +177,39 @@ export function RoomPage() {
           ) : null}
 
           <section aria-labelledby="members-heading" className="space-y-3">
-            <h2 id="members-heading">Roommates</h2>
+            <h2 id="members-heading" className="text-[var(--text-section)] font-semibold">
+              Roommates
+            </h2>
             {data.members.length === 0 ? (
               <EmptyState
                 title="No roommates added yet"
                 description="The Room Head can create accounts with unique usernames and passwords."
               />
             ) : (
-              <ul className="ruled-list m-0 p-0 list-none">
-                {data.members.map((member) => (
-                  <li key={member.id} className="py-3 flex items-center justify-between gap-4">
-                    <div>
-                      <p className="font-medium text-[var(--color-ink)]">{member.displayName}</p>
-                      <p className="text-[var(--text-xs)] text-[var(--color-muted)]">@{member.username}</p>
+              <ul className="space-y-2.5 m-0 p-0 list-none">
+                {data.members.map((member, idx) => (
+                  <li
+                    key={member.id}
+                    className="list-card p-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AvatarCircle name={member.displayName} index={idx} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-[var(--text-sm)] font-semibold text-[var(--color-ink)]">
+                          {member.displayName}
+                        </p>
+                        <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+                          @{member.username}
+                        </p>
+                      </div>
                     </div>
-                    <span className="text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+                    <span
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
+                        member.role === 'ROOM_HEAD'
+                          ? 'cta-surface'
+                          : 'bg-[var(--color-paper-3)] text-[var(--color-ink-2)]'
+                      }`}
+                    >
                       {member.role === 'ROOM_HEAD' ? 'Room Head' : 'Member'}
                     </span>
                   </li>
@@ -228,20 +219,22 @@ export function RoomPage() {
           </section>
 
           <section aria-labelledby="activity-heading" className="space-y-3">
-            <h2 id="activity-heading">Activity history</h2>
+            <h2 id="activity-heading" className="text-[var(--text-section)] font-semibold">
+              Activity history
+            </h2>
             {data.activity.length === 0 ? (
               <EmptyState
                 title="No room activity recorded yet"
                 description="Expenses, duty swaps, completions, and Room Head overrides appear here chronologically."
               />
             ) : (
-              <ul className="ruled-list m-0 p-0 list-none">
+              <ul className="space-y-2 m-0 p-0 list-none">
                 {data.activity.map((item) => (
-                  <li key={item.id} className="py-3 flex items-baseline gap-4">
-                    <span className="text-[var(--text-xs)] font-mono-num text-[var(--color-muted)] shrink-0">
+                  <li key={item.id} className="list-card p-3.5 flex items-baseline justify-between gap-4">
+                    <span className="text-[var(--text-sm)] text-[var(--color-ink)]">{item.summary}</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--color-paper-3)] text-[11px] font-mono-num text-[var(--color-muted)] shrink-0">
                       {item.timestampLabel}
                     </span>
-                    <span className="text-[var(--text-sm)] text-[var(--color-ink)]">{item.summary}</span>
                   </li>
                 ))}
               </ul>
@@ -249,6 +242,24 @@ export function RoomPage() {
           </section>
         </>
       ) : null}
+
+      <section className="pt-2">
+        <button
+          type="button"
+          disabled={logoutMutation.isPending}
+          onClick={() => logoutMutation.mutate()}
+          className="btn w-full h-12"
+        >
+          {logoutMutation.isPending ? (
+            <ButtonSpinner label="Signing out..." />
+          ) : (
+            <>
+              <LogOut className="size-4" aria-hidden="true" />
+              <span>Sign out</span>
+            </>
+          )}
+        </button>
+      </section>
     </div>
   );
 }

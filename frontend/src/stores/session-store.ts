@@ -14,11 +14,9 @@ export interface ActiveSessionUser {
 
 interface SessionState {
   readonly theme: ThemeMode;
-  readonly isPreviewConceptEnabled: boolean;
   readonly sessionUser: ActiveSessionUser | null;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
-  setPreviewConceptEnabled: (enabled: boolean) => void;
   setSessionUser: (user: ActiveSessionUser | null) => void;
   clearSession: (purgeCaches?: () => void) => void;
 }
@@ -30,7 +28,6 @@ const initialTheme: ThemeMode =
 
 export const useSessionStore = create<SessionState>((set) => ({
   theme: initialTheme,
-  isPreviewConceptEnabled: false,
   sessionUser: null,
   setTheme: (theme) => {
     if (typeof document !== 'undefined') {
@@ -48,7 +45,6 @@ export const useSessionStore = create<SessionState>((set) => ({
       }
       return { theme: next };
     }),
-  setPreviewConceptEnabled: (enabled) => set({ isPreviewConceptEnabled: enabled }),
   setSessionUser: (sessionUser) => set({ sessionUser }),
   clearSession: (purgeCaches) => {
     purgeCaches?.();

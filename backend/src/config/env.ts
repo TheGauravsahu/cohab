@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 const BackendEnvSchema = z.object({
-  PORT: z.coerce.number().int().positive().default(4000),
+  PORT: z.coerce.number().int().positive().default(4100),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  FRONTEND_ORIGIN: z.string().url().default('http://localhost:5173'),
+  FRONTEND_ORIGIN: z.string().default('http://localhost:5173'),
   DATABASE_URL: z.string().optional(),
   IMAGEKIT_PUBLIC_KEY: z.string().optional(),
   IMAGEKIT_PRIVATE_KEY: z.string().optional(),

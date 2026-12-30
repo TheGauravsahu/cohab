@@ -85,7 +85,7 @@ export async function getDashboardSummary(roomId: string, selfMemberId: string) 
       assignedMemberName: d.assignedMemberName,
       assignedDate: d.assignedDate,
       difficultyPoints: d.difficultyPoints,
-      status: d.status === 'COMPLETED' ? 'COMPLETED' : 'PENDING',
+      status: d.status === 'COMPLETED' ? ('COMPLETED' as const) : ('PENDING' as const),
     })),
   };
 }

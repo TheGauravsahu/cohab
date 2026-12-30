@@ -1,39 +1,41 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Plus } from 'lucide-react';
+import { Check, Plus, ReceiptIndianRupee } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  type ExpensesOverviewResponse,
   fetchExpensesOverview,
   recordSettlement,
 } from '@/modules/expenses/api';
+import { ExpenseAnalyticsCard } from '@/modules/expenses/ExpenseAnalyticsCard';
 import { toUserFacingError } from '@/shared/api/error-mapper';
+import { AvatarCircle } from '@/shared/components/AvatarBadge';
 import {
   ButtonSpinner,
   EmptyState,
   ErrorBanner,
   ExpensesSkeleton,
 } from '@/shared/components/StateFeedback';
-import {
-  CONCEPT_BALANCES,
-  CONCEPT_EXPENSES,
-  CONCEPT_SETTLEMENTS,
-} from '@/shared/data/concept-preview';
 import type { SuggestedSettlement } from '@/shared/types/domain';
 import { formatInrFromPaise, formatSignedInrFromPaise } from '@/shared/utils/money';
-import { useSessionStore } from '@/stores/session-store';
+
+type ExpenseTab = 'ALL' | 'BALANCES' | 'SETTLEMENTS';
+
+const TX_TILE_COLORS = [
+  'bg-[var(--color-peach-soft)]',
+  'bg-[var(--color-sky-soft)]',
+  'bg-[var(--color-green-soft)]',
+  'bg-[var(--color-sand-soft)]',
+] as const;
 
 export function ExpensesPage() {
   const queryClient = useQueryClient();
-  const isPreviewConceptEnabled = useSessionStore((s) => s.isPreviewConceptEnabled);
-  const setPreviewConceptEnabled = useSessionStore((s) => s.setPreviewConceptEnabled);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [activeTab, setActiveTab] = useState<ExpenseTab>('ALL');
 
   const query = useQuery({
     queryKey: ['expenses-overview'],
     queryFn: fetchExpensesOverview,
-    enabled: !isPreviewConceptEnabled,
     retry: false,
   });
 
@@ -57,13 +59,7 @@ export function ExpensesPage() {
     },
   });
 
-  const data: ExpensesOverviewResponse | null = isPreviewConceptEnabled
-    ? {
-        expenses: CONCEPT_EXPENSES,
-        balances: CONCEPT_BALANCES,
-        suggestedSettlements: CONCEPT_SETTLEMENTS,
-      }
-    : (query.data ?? null);
+  const data = query.data ?? null;
 
   const categories = useMemo(() => {
     if (!data) {
@@ -84,131 +80,146 @@ export function ExpensesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--color-rule)] pb-4">
-        <div className="space-y-1">
-          <h1>Expenses &amp; settlements</h1>
-          <p className="text-[var(--text-sm)] text-[var(--color-muted)]">
-            Track shared room spending, individual balances, and simplified repayments.
-          </p>
-        </div>
-        <Link to="/expenses/new" className="btn btn--primary no-underline">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1>Expenses</h1>
+        <Link to="/expenses/new" className="btn btn--primary btn--compact no-underline">
           <Plus className="size-4" aria-hidden="true" />
           <span>Add expense</span>
         </Link>
       </header>
 
-      {!isPreviewConceptEnabled && query.isLoading ? <ExpensesSkeleton /> : null}
+      {query.isLoading ? <ExpensesSkeleton /> : null}
 
-      {!isPreviewConceptEnabled && query.isError ? (
-        <ErrorBanner
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          extraAction={
-            <button
-              type="button"
-              onClick={() => setPreviewConceptEnabled(true)}
-              className="btn"
-            >
-              Preview Room 404 concept
-            </button>
-          }
-        />
+      {query.isError ? (
+        <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
 
       {data ? (
         <>
-          <section aria-labelledby="balances-table-heading" className="space-y-3">
-            <h2 id="balances-table-heading">Member balances</h2>
-            <div className="surface-panel overflow-x-auto">
-              <table className="w-full border-collapse text-left text-[var(--text-sm)]">
-                <thead>
-                  <tr className="border-b border-[var(--color-rule)] text-[var(--text-xs)] text-[var(--color-muted)]">
-                    <th className="py-3 px-4 font-medium">Member</th>
-                    <th className="py-3 px-4 font-medium text-right">Paid</th>
-                    <th className="py-3 px-4 font-medium text-right">Share</th>
-                    <th className="py-3 px-4 font-medium text-right">Balance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.balances.map((row) => (
-                    <tr key={row.memberId} className="border-b border-[var(--color-rule)] last:border-b-0">
-                      <td className="py-3 px-4 font-medium">{row.displayName}</td>
-                      <td className="py-3 px-4 text-right font-mono-num">
-                        {formatInrFromPaise(row.paidPaise)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono-num">
-                        {formatInrFromPaise(row.sharePaise)}
-                      </td>
-                      <td
-                        className={`py-3 px-4 text-right font-semibold font-mono-num ${
-                          row.netBalancePaise > 0
-                            ? 'text-[var(--color-green)]'
-                            : row.netBalancePaise < 0
-                              ? 'text-[var(--color-error)]'
-                              : 'text-[var(--color-muted)]'
-                        }`}
-                      >
-                        {formatSignedInrFromPaise(row.netBalancePaise)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist" aria-label="Expense sections">
+            {(
+              [
+                { id: 'ALL', label: 'Analytics' },
+                { id: 'BALANCES', label: 'Balances' },
+                { id: 'SETTLEMENTS', label: 'Settle up' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`btn btn--compact ${activeTab === tab.id ? 'btn--primary' : ''}`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-          <section aria-labelledby="settlements-heading" className="space-y-3">
-            <h2 id="settlements-heading">Suggested settlements</h2>
-            {data.suggestedSettlements.length === 0 ? (
-              <EmptyState
-                title="Everyone is settled up"
-                description="All member balances are currently at zero."
-              />
-            ) : (
-              <ul className="ruled-list m-0 p-0 list-none">
-                {data.suggestedSettlements.map((s) => {
-                  const isSettling =
-                    settleMutation.isPending && settleMutation.variables?.id === s.id;
-                  return (
-                    <li key={s.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
-                      <span>
-                        <strong className="font-medium">{s.fromName}</strong> pays{' '}
-                        <strong className="font-medium">{s.toName}</strong>
-                      </span>
-                      <div className="flex items-center gap-3">
-                        <span className="font-semibold font-mono-num">
-                          {formatInrFromPaise(s.amountPaise)}
-                        </span>
-                        {!isPreviewConceptEnabled ? (
-                          <button
-                            type="button"
-                            disabled={isSettling}
-                            onClick={() => settleMutation.mutate(s)}
-                            className="btn min-h-9 px-3 text-[var(--text-xs)]"
-                          >
-                            {isSettling ? <ButtonSpinner label="Settling..." /> : 'Mark settled'}
-                          </button>
-                        ) : null}
+          {activeTab === 'ALL' ? <ExpenseAnalyticsCard expenses={data.expenses} /> : null}
+
+          {activeTab === 'BALANCES' ? (
+            <section aria-labelledby="balances-heading" className="space-y-3">
+              <h2 id="balances-heading" className="text-[var(--text-section)] font-semibold">
+                Member balances
+              </h2>
+              <ul className="space-y-2.5 m-0 p-0 list-none">
+                {data.balances.map((row, idx) => (
+                  <li
+                    key={row.memberId}
+                    className="list-card p-4 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <AvatarCircle name={row.displayName} index={idx} size="sm" />
+                      <div className="min-w-0">
+                        <p className="text-[var(--text-sm)] font-semibold text-[var(--color-ink)]">
+                          {row.displayName}
+                        </p>
+                        <p className="text-[var(--text-xs)] text-[var(--color-muted)] font-mono-num">
+                          Paid {formatInrFromPaise(row.paidPaise)}, Share {formatInrFromPaise(row.sharePaise)}
+                        </p>
                       </div>
-                    </li>
-                  );
-                })}
+                    </div>
+                    <span
+                      className={`text-[var(--text-sm)] font-bold font-mono-num shrink-0 ${
+                        row.netBalancePaise > 0
+                          ? 'text-[var(--color-green)]'
+                          : row.netBalancePaise < 0
+                            ? 'text-[var(--color-error)]'
+                            : 'text-[var(--color-muted)]'
+                      }`}
+                    >
+                      {formatSignedInrFromPaise(row.netBalancePaise)}
+                    </span>
+                  </li>
+                ))}
               </ul>
-            )}
-          </section>
+            </section>
+          ) : null}
+
+          {activeTab === 'SETTLEMENTS' || data.suggestedSettlements.length > 0 ? (
+            <section aria-labelledby="settlements-heading" className="space-y-3">
+              <h2 id="settlements-heading" className="text-[var(--text-section)] font-semibold">
+                Suggested settlements
+              </h2>
+              {data.suggestedSettlements.length === 0 ? (
+                <EmptyState
+                  title="Everyone is settled up"
+                  description="All member balances are currently at zero."
+                />
+              ) : (
+                <ul className="space-y-2.5 m-0 p-0 list-none">
+                  {data.suggestedSettlements.map((s) => {
+                    const isSettling =
+                      settleMutation.isPending && settleMutation.variables?.id === s.id;
+                    return (
+                      <li
+                        key={s.id}
+                        className="list-card p-4 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="space-y-0.5">
+                          <p className="text-[var(--text-sm)] font-semibold text-[var(--color-ink)]">
+                            {s.fromName} pays {s.toName}
+                          </p>
+                          <p className="text-[var(--text-xs)] text-[var(--color-muted)] font-mono-num">
+                            {formatInrFromPaise(s.amountPaise)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isSettling}
+                          onClick={() => settleMutation.mutate(s)}
+                          className="btn btn--primary btn--compact"
+                        >
+                          {isSettling ? (
+                            <ButtonSpinner label="Settling..." />
+                          ) : (
+                            <>
+                              <Check className="size-3.5" aria-hidden="true" />
+                              <span>Mark settled</span>
+                            </>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          ) : null}
 
           <section aria-labelledby="expenses-list-heading" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 id="expenses-list-heading">Recent expenses</h2>
-              <div className="flex items-center gap-2">
-                <label htmlFor="category-filter" className="text-[var(--text-xs)] text-[var(--color-muted)]">
-                  Category
-                </label>
+              <h2 id="expenses-list-heading" className="text-[var(--text-section)] font-semibold">
+                Transactions
+              </h2>
+              {categories.length > 0 ? (
                 <select
-                  id="category-filter"
+                  aria-label="Filter by category"
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="field-input min-h-9 w-auto"
+                  className="field-input min-h-9 w-auto py-1 text-[var(--text-xs)]"
                 >
                   <option value="ALL">All categories</option>
                   {categories.map((cat) => (
@@ -217,13 +228,13 @@ export function ExpensesPage() {
                     </option>
                   ))}
                 </select>
-              </div>
+              ) : null}
             </div>
 
             {filteredExpenses.length === 0 ? (
               <EmptyState
-                title="No expenses match this filter"
-                description="Add a shared bill or switch the category filter."
+                title="No expenses logged yet"
+                description="Add a shared bill to start splitting automatically."
                 action={
                   <Link to="/expenses/new" className="btn btn--primary no-underline">
                     Add first expense
@@ -231,20 +242,33 @@ export function ExpensesPage() {
                 }
               />
             ) : (
-              <ul className="ruled-list m-0 p-0 list-none">
-                {filteredExpenses.map((expense) => (
-                  <li key={expense.id} className="py-3.5 flex items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-medium text-[var(--color-ink)]">{expense.title}</p>
-                      <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
-                        {expense.category}, paid by {expense.paidByNames.join(', ')} ({expense.occurredAt})
-                      </p>
-                    </div>
-                    <p className="font-semibold font-mono-num shrink-0">
-                      {formatInrFromPaise(expense.amountPaise)}
-                    </p>
-                  </li>
-                ))}
+              <ul className="space-y-2.5 m-0 p-0 list-none">
+                {filteredExpenses.map((expense, idx) => {
+                  const tileTone = TX_TILE_COLORS[idx % TX_TILE_COLORS.length] ?? TX_TILE_COLORS[0];
+                  return (
+                    <li
+                      key={expense.id}
+                      className="list-card p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className={`size-10 rounded-[12px] inline-flex items-center justify-center shrink-0 ${tileTone}`}>
+                          <ReceiptIndianRupee className="size-4 text-[var(--color-ink)]" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[var(--text-sm)] font-semibold text-[var(--color-ink)] truncate">
+                            {expense.title}
+                          </p>
+                          <p className="text-[var(--text-xs)] text-[var(--color-green)] font-medium">
+                            Paid by {expense.paidByNames.join(', ')} ({expense.occurredAt})
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[var(--text-sm)] font-bold font-mono-num text-[var(--color-ink)] shrink-0">
+                        {formatInrFromPaise(expense.amountPaise)}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

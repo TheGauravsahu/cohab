@@ -34,7 +34,7 @@ export async function listRoomDuties(roomId: string) {
     assignedMemberName: row.assignedMemberName,
     assignedDate: row.assignedDate,
     difficultyPoints: row.difficultyPoints,
-    status: row.status === 'COMPLETED' ? 'COMPLETED' : 'PENDING',
+    status: row.status === 'COMPLETED' ? ('COMPLETED' as const) : ('PENDING' as const),
   }));
 }
 

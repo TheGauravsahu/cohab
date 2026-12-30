@@ -16,8 +16,8 @@ export default defineConfig({
         short_name: 'Cohab',
         description:
           'Shared room expense splitting, fair duty rotation, smart swaps, and calendar.',
-        theme_color: '#f5f1e8',
-        background_color: '#f5f1e8',
+        theme_color: '#f5f5f2',
+        background_color: '#f5f5f2',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -31,6 +31,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
       },

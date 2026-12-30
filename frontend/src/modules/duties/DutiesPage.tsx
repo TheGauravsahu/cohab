@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeftRight, Check } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import {
@@ -16,8 +16,9 @@ import {
   ErrorBanner,
   LoadingSkeleton,
 } from '@/shared/components/StateFeedback';
-import { CONCEPT_DUTIES } from '@/shared/data/concept-preview';
 import { useSessionStore } from '@/stores/session-store';
+
+type DutyFilter = 'ALL' | 'PENDING' | 'COMPLETED';
 
 const CreateDutySchema = z.object({
   title: z.string().trim().min(2, 'Enter a duty name such as Fill drinking water.'),
@@ -28,10 +29,9 @@ const CreateDutySchema = z.object({
 
 export function DutiesPage() {
   const queryClient = useQueryClient();
-  const isPreviewConceptEnabled = useSessionStore((s) => s.isPreviewConceptEnabled);
-  const setPreviewConceptEnabled = useSessionStore((s) => s.setPreviewConceptEnabled);
   const sessionUser = useSessionStore((s) => s.sessionUser);
 
+  const [filter, setFilter] = useState<DutyFilter>('ALL');
   const [selectedSwapId, setSelectedSwapId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [assignedMemberId, setAssignedMemberId] = useState('');
@@ -42,18 +42,20 @@ export function DutiesPage() {
   const query = useQuery({
     queryKey: ['duties'],
     queryFn: fetchDuties,
-    enabled: !isPreviewConceptEnabled,
     retry: false,
   });
 
   const roomQuery = useQuery({
     queryKey: ['room-overview'],
     queryFn: fetchRoomOverview,
-    enabled: !isPreviewConceptEnabled && sessionUser?.role === 'ROOM_HEAD',
+    enabled: sessionUser?.role === 'ROOM_HEAD',
     retry: false,
   });
 
-  const members = roomQuery.data?.members.filter((m) => m.isActive) ?? [];
+  const members = useMemo(
+    () => roomQuery.data?.members.filter((m) => m.isActive) ?? [],
+    [roomQuery.data],
+  );
 
   useEffect(() => {
     if (members.length > 0 && !assignedMemberId) {
@@ -91,8 +93,18 @@ export function DutiesPage() {
     },
   });
 
-  const duties = isPreviewConceptEnabled ? CONCEPT_DUTIES : (query.data ?? null);
+  const duties = query.data ?? null;
   const isHead = sessionUser?.role === 'ROOM_HEAD';
+
+  const filteredDuties = useMemo(() => {
+    if (!duties) {
+      return [];
+    }
+    if (filter === 'ALL') {
+      return duties;
+    }
+    return duties.filter((d) => d.status === filter);
+  }, [duties, filter]);
 
   const handleAssignDuty = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -112,37 +124,44 @@ export function DutiesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1 border-b border-[var(--color-rule)] pb-4">
-        <h1>Duties &amp; swaps</h1>
-        <p className="text-[var(--text-sm)] text-[var(--color-muted)]">
-          Fair workload-weighted rotation and reciprocal duty swaps across roommates.
-        </p>
+      <header className="space-y-4">
+        <h1>Duties</h1>
+        <div className="mt-3 flex gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist" aria-label="Filter duties">
+          {(
+            [
+              { id: 'ALL', label: 'All' },
+              { id: 'PENDING', label: 'Pending' },
+              { id: 'COMPLETED', label: 'Completed' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === tab.id}
+              onClick={() => setFilter(tab.id)}
+              className={`btn btn--compact ${filter === tab.id ? 'btn--primary' : ''}`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </header>
 
-      {!isPreviewConceptEnabled && query.isLoading ? <LoadingSkeleton rows={4} /> : null}
+      {query.isLoading ? <LoadingSkeleton rows={4} /> : null}
 
-      {!isPreviewConceptEnabled && query.isError ? (
-        <ErrorBanner
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          extraAction={
-            <button
-              type="button"
-              onClick={() => setPreviewConceptEnabled(true)}
-              className="btn"
-            >
-              Preview Room 404 concept
-            </button>
-          }
-        />
+      {query.isError ? (
+        <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
       ) : null}
 
-      {!isPreviewConceptEnabled && isHead && members.length > 0 ? (
-        <section aria-labelledby="assign-duty-heading" className="surface-panel p-5 space-y-4">
-          <h2 id="assign-duty-heading">Assign a duty</h2>
+      {isHead && members.length > 0 ? (
+        <section aria-labelledby="assign-duty-heading" className="surface-card p-5 space-y-4">
+          <h2 id="assign-duty-heading" className="text-[var(--text-section)] font-semibold">
+            Assign a duty
+          </h2>
           <form onSubmit={handleAssignDuty} noValidate className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
             <div className="space-y-1">
-              <label htmlFor="duty-title" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+              <label htmlFor="duty-title" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                 Duty
               </label>
               <input
@@ -155,7 +174,7 @@ export function DutiesPage() {
               />
             </div>
             <div className="space-y-1">
-              <label htmlFor="duty-member" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+              <label htmlFor="duty-member" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                 Assignee
               </label>
               <select
@@ -172,7 +191,7 @@ export function DutiesPage() {
               </select>
             </div>
             <div className="space-y-1">
-              <label htmlFor="duty-date" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+              <label htmlFor="duty-date" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                 Date
               </label>
               <input
@@ -184,7 +203,7 @@ export function DutiesPage() {
               />
             </div>
             <div className="space-y-1">
-              <label htmlFor="duty-points" className="block text-[var(--text-xs)] font-medium text-[var(--color-ink-2)]">
+              <label htmlFor="duty-points" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                 Difficulty (1-10)
               </label>
               <input
@@ -209,41 +228,60 @@ export function DutiesPage() {
       ) : null}
 
       {duties ? (
-        duties.length === 0 ? (
+        filteredDuties.length === 0 ? (
           <EmptyState
-            title="No duties configured yet"
+            title="No duties in this view"
             description="Your Room Head can assign duties with difficulty points to build the room schedule."
           />
         ) : (
-          <section className="space-y-4">
-            <ul className="ruled-list m-0 p-0 list-none">
-              {duties.map((duty) => {
+          <section className="space-y-3">
+            <ul className="space-y-2.5 m-0 p-0 list-none">
+              {filteredDuties.map((duty) => {
                 const isCompleting =
                   completeMutation.isPending && completeMutation.variables === duty.id;
                 return (
                   <li
                     key={duty.id}
-                    className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                    className="list-card p-3.5 flex flex-wrap items-center justify-between gap-3"
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-medium text-[var(--color-ink)]">{duty.title}</p>
-                      <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
-                        {duty.assignedDate}, {duty.assignedMemberName} ({duty.difficultyPoints} pts)
-                      </p>
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="icon-tile size-11 flex-col shrink-0">
+                        <span className="text-[10px] font-medium text-[var(--color-muted)]">
+                          {duty.assignedDate.slice(5, 7)}
+                        </span>
+                        <span className="text-[var(--text-sm)] font-bold leading-none font-mono-num">
+                          {duty.assignedDate.slice(8)}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[var(--text-sm)] font-semibold text-[var(--color-ink)] truncate">
+                          {duty.title}
+                        </p>
+                        <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+                          {duty.assignedMemberName}, {duty.difficultyPoints} pts
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-[var(--text-xs)] text-[var(--color-muted)]">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
+                          duty.status === 'COMPLETED'
+                            ? 'bg-[var(--color-green-soft)] text-[var(--color-green)]'
+                            : 'bg-[var(--color-paper-3)] text-[var(--color-ink-2)]'
+                        }`}
+                      >
                         {duty.status === 'COMPLETED' ? 'Completed' : 'Pending'}
                       </span>
-                      {!isPreviewConceptEnabled && duty.status === 'PENDING' ? (
+                      {duty.status === 'PENDING' ? (
                         <button
                           type="button"
                           disabled={isCompleting}
                           onClick={() => completeMutation.mutate(duty.id)}
-                          className="btn min-h-9 px-3 text-[var(--text-xs)]"
+                          aria-label={`Complete ${duty.title}`}
+                          className="size-9 rounded-full cta-surface inline-flex items-center justify-center border-0 cursor-pointer"
                         >
-                          {isCompleting ? <ButtonSpinner label="Saving..." /> : 'Mark done'}
+                          {isCompleting ? <ButtonSpinner /> : <Check className="size-4" aria-hidden="true" />}
                         </button>
                       ) : null}
                       {duty.status === 'PENDING' ? (
@@ -252,10 +290,10 @@ export function DutiesPage() {
                           onClick={() =>
                             setSelectedSwapId((prev) => (prev === duty.id ? null : duty.id))
                           }
-                          className="btn min-h-9 px-3 text-[var(--text-xs)]"
+                          aria-label={`Swap ${duty.title}`}
+                          className="icon-circle-btn size-9"
                         >
-                          <ArrowLeftRight className="size-3.5" aria-hidden="true" />
-                          <span>Swap</span>
+                          <ArrowLeftRight className="size-4" aria-hidden="true" />
                         </button>
                       ) : null}
                     </div>
@@ -265,8 +303,8 @@ export function DutiesPage() {
             </ul>
 
             {selectedSwapId ? (
-              <div role="status" className="surface-panel p-4 space-y-2">
-                <p className="font-medium text-[var(--text-sm)]">
+              <div role="status" className="surface-card p-4 space-y-1">
+                <p className="font-semibold text-[var(--text-sm)]">
                   Reciprocal duty swap
                 </p>
                 <p className="text-[var(--text-xs)] text-[var(--color-muted)]">

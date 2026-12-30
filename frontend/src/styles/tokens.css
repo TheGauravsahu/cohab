@@ -1,23 +1,94 @@
 :root {
   color-scheme: light;
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
-  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.2rem; --text-xl: 1.44rem; --text-2xl: 1.728rem; --text-3xl: 2.074rem;
-  --text-display-s: 1.44rem; --text-display: 1.728rem; --text-section: 1.2rem; --text-title: 1rem; --text-lead: 1rem;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --color-error: oklch(52% 0.19 27); --color-success: oklch(50% 0.12 150);
-  --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
-  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-  --color-paper: oklch(96% 0.011 85); --color-paper-2: oklch(99.5% 0.005 85); --color-paper-3: oklch(92% 0.016 85);
-  --color-ink: oklch(18% 0.006 60); --color-ink-2: oklch(28% 0.008 60); --color-muted: oklch(44% 0.012 60); --color-rule: oklch(88% 0.013 85);
-  --color-accent: oklch(70% 0.19 40); --color-accent-ink: oklch(18% 0.006 60); --color-accent-soft: oklch(91% 0.05 50); --color-focus: oklch(60% 0.19 40);
-  --color-green: oklch(48% 0.11 150); --color-green-soft: oklch(92% 0.04 150);
-  --color-contour: oklch(62% 0.07 58); --color-water: oklch(60% 0.05 232); --color-hedge: oklch(50% 0.1 150);
-  --color-grid: oklch(90% 0.014 85); --color-grid-strong: oklch(85% 0.018 85); --color-sheet: oklch(99.3% 0.004 85);
-  --font-display: "Red Hat Display", "Red Hat Text", ui-sans-serif, sans-serif; --font-body: "Red Hat Text", ui-sans-serif, system-ui, sans-serif;
-  --font-outlier: "Red Hat Mono", ui-monospace, monospace;
-  --radius-card: 10px; --radius-entry: 14px; --radius-pill: 6px; --rule-hair: 1px;
-  --shadow-card: 0 1px 2px oklch(18% 0.006 60 / 0.08), 0 14px 28px -16px oklch(18% 0.006 60 / 0.28);
-  --shadow-lift: 0 1px 1px oklch(18% 0.006 60 / 0.1), 0 2px 4px -1px oklch(18% 0.006 60 / 0.1), 0 24px 44px -20px oklch(18% 0.006 60 / 0.42);
-  --tracking-display: -0.035em; --display-weight: 600;
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.375rem;
+
+  --text-display-s: 1.5rem;
+  --text-display: 1.75rem;
+  --text-section: 1.125rem;
+  --text-title: 1rem;
+  --text-lead: 0.9375rem;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  --container: 1200px;
+  --gutter: 24px;
+  --gap-columns: 24px;
+  --section-gap-s: 64px;
+  --section-gap: 80px;
+  --section-gap-l: 112px;
+
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+
+  /* Apple HIG warm alabaster + pure crisp elevated surfaces */
+  --color-paper: oklch(96.8% 0.004 90);
+  --color-paper-2: oklch(99.8% 0.001 90);
+  --color-paper-3: oklch(94.2% 0.005 90);
+  --color-ink: oklch(16% 0.008 260);
+  --color-ink-2: oklch(30% 0.008 260);
+  --color-muted: oklch(49% 0.01 260);
+  --color-rule: oklch(90% 0.005 90);
+
+  /* Primary Apple Ink CTA & focus */
+  --color-accent: oklch(17% 0.008 260);
+  --color-accent-ink: oklch(99.5% 0.001 90);
+  --color-accent-soft: oklch(93% 0.006 90);
+  --color-focus: oklch(52% 0.16 250);
+
+  /* Sage/mint hero & semantic tones matching fintech & Apple status palette */
+  --color-mint-1: oklch(92% 0.055 155);
+  --color-mint-2: oklch(88% 0.085 156);
+  --color-mint-ink: oklch(16% 0.02 160);
+  --color-green: oklch(48% 0.13 152);
+  --color-green-soft: oklch(93% 0.045 152);
+  --color-error: oklch(54% 0.2 25);
+  --color-error-soft: oklch(95% 0.03 25);
+  --color-success: oklch(48% 0.13 152);
+  --color-peach-soft: oklch(92% 0.05 32);
+  --color-sky-soft: oklch(92% 0.04 230);
+  --color-sand-soft: oklch(93% 0.035 85);
+  --color-glass: oklch(99.8% 0.001 90 / 0.92);
+
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-outlier: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+
+  --radius-card: 20px;
+  --radius-entry: 16px;
+  --radius-tile: 12px;
+  --radius-pill: 9999px;
+  --rule-hair: 1px;
+
+  --shadow-card: 0 2px 10px oklch(16% 0.008 260 / 0.04), 0 1px 2px oklch(16% 0.008 260 / 0.03);
+  --shadow-lift: 0 10px 30px -10px oklch(16% 0.008 260 / 0.12), 0 2px 6px oklch(16% 0.008 260 / 0.04);
+  --tracking-display: -0.03em;
+  --display-weight: 700;
 }

@@ -29,9 +29,9 @@ export function LoadingSkeleton({ rows = 3 }: { readonly rows?: number }) {
   return (
     <div className="space-y-3" aria-busy="true" aria-label="Loading content">
       {Array.from({ length: rows }, (_, idx) => (
-        <div key={idx} className="surface-panel p-4 animate-pulse">
-          <div className="h-4 w-1/3 rounded bg-[var(--color-paper-3)]" />
-          <div className="mt-2 h-3 w-2/3 rounded bg-[var(--color-paper-3)]" />
+        <div key={idx} className="surface-card p-4 animate-pulse">
+          <div className="h-4 w-1/3 rounded-full bg-[var(--color-paper-3)]" />
+          <div className="mt-2.5 h-3 w-2/3 rounded-full bg-[var(--color-paper-3)]" />
         </div>
       ))}
     </div>
@@ -41,10 +41,10 @@ export function LoadingSkeleton({ rows = 3 }: { readonly rows?: number }) {
 export function DashboardSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-label="Loading dashboard">
-      <div className="surface-panel p-5 animate-pulse space-y-3">
-        <div className="h-3 w-28 rounded bg-[var(--color-paper-3)]" />
-        <div className="h-9 w-40 rounded bg-[var(--color-paper-3)]" />
-        <div className="h-3 w-32 rounded bg-[var(--color-paper-3)]" />
+      <div className="surface-card p-6 animate-pulse space-y-3">
+        <div className="h-3 w-28 rounded-full bg-[var(--color-paper-3)]" />
+        <div className="h-10 w-44 rounded-full bg-[var(--color-paper-3)]" />
+        <div className="h-3 w-36 rounded-full bg-[var(--color-paper-3)]" />
       </div>
       <LoadingSkeleton rows={3} />
     </div>
@@ -54,11 +54,9 @@ export function DashboardSkeleton() {
 export function ExpensesSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-label="Loading expenses">
-      <div className="surface-panel p-4 animate-pulse space-y-3">
-        <div className="h-4 w-1/4 rounded bg-[var(--color-paper-3)]" />
-        <div className="h-3 w-full rounded bg-[var(--color-paper-3)]" />
-        <div className="h-3 w-full rounded bg-[var(--color-paper-3)]" />
-        <div className="h-3 w-4/5 rounded bg-[var(--color-paper-3)]" />
+      <div className="surface-card p-5 animate-pulse space-y-3">
+        <div className="h-4 w-1/4 rounded-full bg-[var(--color-paper-3)]" />
+        <div className="h-24 w-full rounded-[14px] bg-[var(--color-paper-3)]" />
       </div>
       <LoadingSkeleton rows={4} />
     </div>
@@ -68,13 +66,9 @@ export function ExpensesSkeleton() {
 export function RoomSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-label="Loading room overview">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {Array.from({ length: 4 }, (_, idx) => (
-          <div key={idx} className="surface-panel p-4 animate-pulse space-y-2">
-            <div className="h-3 w-20 rounded bg-[var(--color-paper-3)]" />
-            <div className="h-6 w-14 rounded bg-[var(--color-paper-3)]" />
-          </div>
-        ))}
+      <div className="surface-card p-6 animate-pulse space-y-3">
+        <div className="mx-auto h-12 w-12 rounded-full bg-[var(--color-paper-3)]" />
+        <div className="mx-auto h-8 w-36 rounded-full bg-[var(--color-paper-3)]" />
       </div>
       <LoadingSkeleton rows={3} />
     </div>
@@ -91,7 +85,7 @@ export function EmptyState({
   readonly action?: ReactNode;
 }) {
   return (
-    <section className="surface-panel p-6 space-y-3">
+    <section className="surface-card p-6 space-y-3">
       <h2 className="text-[var(--text-title)] font-semibold text-[var(--color-ink)]">{title}</h2>
       <p className="text-[var(--text-sm)] text-[var(--color-muted)]">{description}</p>
       {action ? <div className="pt-1">{action}</div> : null}
@@ -122,17 +116,29 @@ export function ErrorBanner({
   return (
     <section
       role="alert"
-      className="surface-panel p-4 border-[var(--color-error)] space-y-3"
+      className="surface-card p-5 space-y-3.5"
     >
       <div className="flex items-start gap-3">
-        <AlertTriangle className="size-5 shrink-0 text-[var(--color-error)] mt-0.5" aria-hidden="true" />
+        <span
+          className={`size-9 rounded-full inline-flex items-center justify-center shrink-0 ${
+            showSignIn
+              ? 'bg-[var(--color-paper-3)] text-[var(--color-ink)]'
+              : 'bg-[var(--color-error-soft)] text-[var(--color-error)]'
+          }`}
+        >
+          {showSignIn ? (
+            <Lock className="size-4" aria-hidden="true" />
+          ) : (
+            <AlertTriangle className="size-4" aria-hidden="true" />
+          )}
+        </span>
         <div className="space-y-1 min-w-0">
           <h2 className="text-[var(--text-title)] font-semibold text-[var(--color-ink)]">{resolvedTitle}</h2>
           <p className="text-[var(--text-sm)] text-[var(--color-muted)]">{resolvedMessage}</p>
         </div>
       </div>
       {(showRetry || showSignIn || extraAction) ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           {showSignIn ? (
             <Link to="/login" className="btn btn--primary no-underline">
               Sign in
@@ -169,9 +175,11 @@ export function PermissionDeniedState({
   readonly featureName: string;
 }) {
   return (
-    <section className="surface-panel p-6 space-y-2" role="alert">
-      <div className="flex items-center gap-2 text-[var(--color-ink)]">
-        <Lock className="size-5" aria-hidden="true" />
+    <section className="surface-card p-6 space-y-2" role="alert">
+      <div className="flex items-center gap-2.5 text-[var(--color-ink)]">
+        <span className="icon-tile size-9">
+          <Lock className="size-4" aria-hidden="true" />
+        </span>
         <h2 className="text-[var(--text-title)] font-semibold">Room Head access required</h2>
       </div>
       <p className="text-[var(--text-sm)] text-[var(--color-muted)]">
