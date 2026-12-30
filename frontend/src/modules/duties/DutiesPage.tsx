@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Check } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -125,8 +125,10 @@ export function DutiesPage() {
   return (
     <div className="space-y-6">
       <header className="space-y-4">
-        <h1>Duties</h1>
-        <div className="mt-3 flex gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist" aria-label="Filter duties">
+        <div className="space-y-1.5">
+          <h1>Duties</h1>
+        </div>
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist" aria-label="Filter duties">
           {(
             [
               { id: 'ALL', label: 'All' },
@@ -170,25 +172,31 @@ export function DutiesPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Fill drinking water"
-                className="field-input"
+                className="field-input field-input--pill"
               />
             </div>
             <div className="space-y-1">
               <label htmlFor="duty-member" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
                 Assignee
               </label>
-              <select
-                id="duty-member"
-                value={assignedMemberId}
-                onChange={(e) => setAssignedMemberId(e.target.value)}
-                className="field-input"
-              >
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.displayName}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  id="duty-member"
+                  value={assignedMemberId}
+                  onChange={(e) => setAssignedMemberId(e.target.value)}
+                  className="field-input field-input--pill appearance-none"
+                >
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.displayName}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="size-4 text-[var(--color-muted)] absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
             <div className="space-y-1">
               <label htmlFor="duty-date" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
@@ -199,7 +207,7 @@ export function DutiesPage() {
                 type="date"
                 value={assignedDate}
                 onChange={(e) => setAssignedDate(e.target.value)}
-                className="field-input font-mono-num"
+                className="field-input field-input--pill font-mono-num"
               />
             </div>
             <div className="space-y-1">
@@ -213,7 +221,7 @@ export function DutiesPage() {
                 max={10}
                 value={difficultyPoints}
                 onChange={(e) => setDifficultyPoints(e.target.value)}
-                className="field-input font-mono-num"
+                className="field-input field-input--pill font-mono-num"
               />
             </div>
 

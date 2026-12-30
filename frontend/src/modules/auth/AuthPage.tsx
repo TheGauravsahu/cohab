@@ -187,7 +187,7 @@ export function AuthPage() {
 
           {activeError ? <ErrorBanner error={activeError} /> : null}
 
-          <form onSubmit={handleSubmit} noValidate className="surface-card p-6">
+          <form onSubmit={handleSubmit} noValidate className="space-y-2.5 pt-1">
             {mode === 'register' ? (
               <>
                 <div className="space-y-1.5">
@@ -246,7 +246,7 @@ export function AuthPage() {
                         id="stateCode"
                         value={stateCode}
                         onChange={(e) => setStateCode(e.target.value)}
-                        className="field-input field-input--pill"
+                        className="field-input field-input--pill appearance-none"
                       >
                         <option value="MH">Maharashtra</option>
                         <option value="KA">Karnataka</option>
@@ -260,6 +260,7 @@ export function AuthPage() {
                         aria-hidden="true"
                       />
                     </div>
+                    <p className="field-helper pl-2" aria-hidden="true" />
                   </div>
                 </div>
               </>

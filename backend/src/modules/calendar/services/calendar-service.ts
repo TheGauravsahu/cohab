@@ -12,9 +12,9 @@ import { listRoomDuties } from '../../duties/services/duty-service.js';
 
 const holidayProvider = new PublicHolidayProvider();
 
-export async function getRoomCalendarFeed(roomId: string) {
+export async function getRoomCalendarFeed(roomId: string, requestedYear?: number) {
   const db = requireDb();
-  const currentYear = new Date().getFullYear();
+  const targetYear = requestedYear ?? new Date().getFullYear();
 
   const [roomRows, duties, customEvents] = await Promise.all([
     db.select().from(rooms).where(eq(rooms.id, roomId)).limit(1),
@@ -37,18 +37,28 @@ export async function getRoomCalendarFeed(roomId: string) {
       and(
         eq(holidayCache.countryCode, countryCode),
         eq(holidayCache.stateCode, stateCode),
-        eq(holidayCache.year, currentYear),
+        eq(holidayCache.year, targetYear),
       ),
     );
 
-  if (cachedHolidays.length === 0) {
-    const fetched = await holidayProvider.getHolidays(currentYear, countryCode, stateCode);
-    if (fetched.length > 0) {
+  // Refresh if cache is empty or only contains tiny pre-upgrade counts for India.
+  if (cachedHolidays.length === 0 || (countryCode === 'IN' && cachedHolidays.length < 15)) {
+    const fetched = await holidayProvider.getHolidays(targetYear, countryCode, stateCode);
+    if (fetched.length > cachedHolidays.length) {
+      await db
+        .delete(holidayCache)
+        .where(
+          and(
+            eq(holidayCache.countryCode, countryCode),
+            eq(holidayCache.stateCode, stateCode),
+            eq(holidayCache.year, targetYear),
+          ),
+        );
       await db.insert(holidayCache).values(
         fetched.map((h) => ({
           countryCode,
           stateCode,
-          year: currentYear,
+          year: targetYear,
           holidayDate: h.date,
           name: h.name,
           holidayType: h.type,
@@ -61,7 +71,7 @@ export async function getRoomCalendarFeed(roomId: string) {
           and(
             eq(holidayCache.countryCode, countryCode),
             eq(holidayCache.stateCode, stateCode),
-            eq(holidayCache.year, currentYear),
+            eq(holidayCache.year, targetYear),
           ),
         );
     }

@@ -39,3 +39,15 @@ export function logoutUser(): Promise<{ ok: boolean }> {
     method: 'POST',
   });
 }
+
+export interface ChangePasswordPayload {
+  readonly currentPassword: string;
+  readonly newPassword: string;
+}
+
+export function changePassword(payload: ChangePasswordPayload): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

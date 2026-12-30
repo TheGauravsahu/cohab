@@ -80,8 +80,11 @@ export function ExpensesPage() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1>Expenses</h1>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1.5">
+          <h1>Expenses</h1>
+
+        </div>
         <Link to="/expenses/new" className="btn btn--primary btn--compact no-underline">
           <Plus className="size-4" aria-hidden="true" />
           <span>Add expense</span>
@@ -142,13 +145,12 @@ export function ExpensesPage() {
                       </div>
                     </div>
                     <span
-                      className={`text-[var(--text-sm)] font-bold font-mono-num shrink-0 ${
-                        row.netBalancePaise > 0
+                      className={`text-[var(--text-sm)] font-bold font-mono-num shrink-0 ${row.netBalancePaise > 0
                           ? 'text-[var(--color-green)]'
                           : row.netBalancePaise < 0
                             ? 'text-[var(--color-error)]'
                             : 'text-[var(--color-muted)]'
-                      }`}
+                        }`}
                     >
                       {formatSignedInrFromPaise(row.netBalancePaise)}
                     </span>
@@ -169,7 +171,7 @@ export function ExpensesPage() {
                   description="All member balances are currently at zero."
                 />
               ) : (
-                <ul className="space-y-2.5 m-0 p-0 list-none">
+                <ul className="space-y-2.5 m-0 p-0 list-none mt-4">
                   {data.suggestedSettlements.map((s) => {
                     const isSettling =
                       settleMutation.isPending && settleMutation.variables?.id === s.id;

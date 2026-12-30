@@ -4,14 +4,14 @@ import {
   CalendarDays,
   CheckSquare,
   Home,
-  LogOut,
   Moon,
   Plus,
   ReceiptIndianRupee,
   Sun,
+  User,
   Users,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, type TouchEvent, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { fetchCurrentUser } from '@/modules/auth/api';
 import { AvatarCircle } from '@/shared/components/AvatarBadge';
@@ -19,14 +19,24 @@ import { BrandLogo } from '@/shared/components/BrandLogo';
 import { SplashScreen } from '@/shared/components/SplashScreen';
 import { OfflineBanner } from '@/shared/components/StateFeedback';
 import { useOnlineStatus } from '@/shared/hooks/use-online-status';
+import { triggerHaptic } from '@/shared/utils/haptics';
 import { useSessionStore } from '@/stores/session-store';
 
 interface NavItem {
-  readonly to: '/' | '/calendar' | '/expenses/new' | '/expenses' | '/duties' | '/room';
+  readonly to:
+    | '/'
+    | '/calendar'
+    | '/expenses/new'
+    | '/expenses'
+    | '/duties'
+    | '/room'
+    | '/profile';
   readonly label: string;
   readonly icon: typeof Home;
   readonly isPrimaryAction?: boolean;
 }
+
+const MOBILE_TAB_ORDER = ['/', '/calendar', '/expenses/new', '/expenses', '/room'] as const;
 
 const MOBILE_NAV_ITEMS: readonly NavItem[] = [
   { to: '/', label: 'Home', icon: Home },
@@ -57,6 +67,60 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const setSessionUser = useSessionStore((s) => s.setSessionUser);
 
   const isAuthRoute = pathname === '/login';
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleTouchStart = (e: TouchEvent<HTMLElement>) => {
+    if (e.touches.length !== 1) {
+      touchStartRef.current = null;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, button, a, [data-no-swipe]')) {
+      touchStartRef.current = null;
+      return;
+    }
+    let node: HTMLElement | null = target;
+    while (node && node !== e.currentTarget) {
+      if (node.scrollWidth > node.clientWidth + 6) {
+        touchStartRef.current = null;
+        return;
+      }
+      node = node.parentElement;
+    }
+    const touch = e.touches[0];
+    if (touch) {
+      touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    }
+  };
+
+  const handleTouchEnd = (e: TouchEvent<HTMLElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) {
+      return;
+    }
+    const touch = e.changedTouches[0];
+    if (!touch) {
+      return;
+    }
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.45) {
+      return;
+    }
+    const currentIndex = MOBILE_TAB_ORDER.indexOf(
+      pathname as (typeof MOBILE_TAB_ORDER)[number],
+    );
+    if (currentIndex === -1) {
+      return;
+    }
+    const nextIndex = dx < 0 ? currentIndex + 1 : currentIndex - 1;
+    const nextRoute = MOBILE_TAB_ORDER[nextIndex];
+    if (nextRoute) {
+      triggerHaptic('light');
+      void navigate({ to: nextRoute });
+    }
+  };
 
   const meQuery = useQuery({
     queryKey: ['auth-me'],
@@ -136,7 +200,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={toggleTheme}
+              onClick={() => {
+                triggerHaptic('light');
+                toggleTheme();
+              }}
               className="icon-circle-btn"
               aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
             >
@@ -148,9 +215,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             </button>
 
             <Link
-              to="/room"
-              aria-label="Room profile and sign out"
-              className="rounded-full no-underline inline-flex items-center"
+              to="/profile"
+              onClick={() => triggerHaptic('light')}
+              aria-label="Profile and account settings"
+              className="rounded-full no-underline inline-flex items-center tap-press"
             >
               <AvatarCircle name={sessionUser.displayName} size="sm" />
             </Link>
@@ -184,17 +252,27 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
 
           <div className="mt-auto pt-4 border-t border-[var(--color-rule)]">
             <Link
-              to="/room"
-              className="flex items-center gap-3 rounded-full px-4 py-2.5 text-[var(--text-sm)] font-medium text-[var(--color-muted)] hover:bg-[var(--color-paper-3)] hover:text-[var(--color-ink)] no-underline"
+              to="/profile"
+              className={`flex items-center gap-3 rounded-full px-4 py-2.5 text-[var(--text-sm)] font-medium no-underline transition-colors duration-[var(--dur-micro)] ${
+                pathname === '/profile'
+                  ? 'cta-surface font-semibold'
+                  : 'text-[var(--color-muted)] hover:bg-[var(--color-paper-3)] hover:text-[var(--color-ink)]'
+              }`}
             >
-              <LogOut className="size-4 shrink-0" aria-hidden="true" />
-              <span>Account</span>
+              <User className="size-4 shrink-0" aria-hidden="true" />
+              <span>Profile</span>
             </Link>
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-6 pb-safe-floating-nav md:pb-8">
-          <div className="mx-auto max-w-3xl">{children}</div>
+        <main
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-6 pb-safe-floating-nav md:pb-8"
+        >
+          <div key={pathname} className="mx-auto max-w-3xl page-enter">
+            {children}
+          </div>
         </main>
       </div>
 
@@ -212,8 +290,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
                 <li key={item.to} className="flex justify-center">
                   <Link
                     to={item.to}
+                    onClick={() => triggerHaptic('medium')}
                     aria-label={item.label}
-                    className="inline-flex items-center justify-center size-11 rounded-full cta-surface no-underline shadow-[var(--shadow-card)]"
+                    className="inline-flex items-center justify-center size-11 rounded-full cta-surface no-underline shadow-[var(--shadow-card)] tap-press"
                   >
                     <Icon className="size-5" aria-hidden="true" />
                   </Link>
@@ -225,7 +304,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               <li key={item.to} className="h-full">
                 <Link
                   to={item.to}
-                  className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] no-underline whitespace-nowrap ${
+                  onClick={() => triggerHaptic('light')}
+                  className={`h-full flex flex-col items-center justify-center gap-0.5 text-[11px] no-underline whitespace-nowrap tap-press ${
                     isActive
                       ? 'text-[var(--color-ink)] font-semibold'
                       : 'text-[var(--color-muted)]'

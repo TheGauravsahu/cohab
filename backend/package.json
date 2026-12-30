@@ -18,6 +18,7 @@
     "@hono/zod-openapi": "^1.7.2",
     "@neondatabase/serverless": "^1.0.2",
     "@scalar/hono-api-reference": "^0.12.34",
+    "date-holidays": "^4.0.1",
     "drizzle-orm": "^0.44.6",
     "hono": "^4.9.9",
     "pg": "^8.23.1",

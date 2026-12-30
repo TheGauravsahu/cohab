@@ -11,6 +11,7 @@ import {
   SESSION_COOKIE_NAME,
 } from '../modules/auth/server/auth-middleware.js';
 import {
+  changeMemberPassword,
   loginMember,
   registerRoomHead,
   revokeSession,
@@ -38,6 +39,7 @@ import { AppError } from '../shared/types/errors.js';
 import {
   AddMemberBodySchema,
   CalendarEventSchema,
+  ChangePasswordBodySchema,
   CreateCalendarEventBodySchema,
   CreateDutyBodySchema,
   CreateExpenseBodySchema,
@@ -150,6 +152,26 @@ const meRoute = createRoute({
       description: 'Authenticated user context',
       content: { 'application/json': { schema: z.object({ user: SessionUserSchema }) } },
     },
+    401: { description: 'Not authenticated', content: { 'application/json': { schema: ErrorResponseSchema } } },
+  },
+});
+
+const changePasswordRoute = createRoute({
+  method: 'post',
+  path: '/auth/change-password',
+  tags: ['Auth'],
+  summary: 'Change current member password (requires current password)',
+  security: [{ cookieAuth: [] }],
+  middleware: [requireAuth] as const,
+  request: {
+    body: { content: { 'application/json': { schema: ChangePasswordBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Password updated',
+      content: { 'application/json': { schema: z.object({ ok: z.boolean() }) } },
+    },
+    400: { description: 'Invalid current password or validation error', content: { 'application/json': { schema: ErrorResponseSchema } } },
     401: { description: 'Not authenticated', content: { 'application/json': { schema: ErrorResponseSchema } } },
   },
 });
@@ -335,6 +357,12 @@ const listCalendarRoute = createRoute({
   tags: ['Calendar'],
   summary: 'Get unified room calendar (duties, bill deadlines, events, dynamic holidays)',
   security: [{ cookieAuth: [] }],
+  request: {
+    query: z.object({
+      view: z.string().optional(),
+      year: z.coerce.number().int().min(2000).max(2100).optional(),
+    }),
+  },
   responses: {
     200: {
       description: 'Calendar events feed',
@@ -481,6 +509,19 @@ export function createApiApp() {
     return c.json({ user: c.get('authUser') }, 200);
   });
 
+  v1.openapi(changePasswordRoute, async (c) => {
+    const user = c.get('authUser');
+    const body = c.req.valid('json');
+    const result = await changeMemberPassword({
+      roomId: user.roomId,
+      memberId: user.memberId,
+      actorDisplayName: user.displayName,
+      currentPassword: body.currentPassword,
+      newPassword: body.newPassword,
+    });
+    return c.json(result, 200);
+  });
+
   v1.use('/rooms/current/*', requireAuth);
 
   v1.openapi(dashboardRoute, async (c) => {
@@ -568,7 +609,8 @@ export function createApiApp() {
 
   v1.openapi(listCalendarRoute, async (c) => {
     const user = c.get('authUser');
-    const events = await getRoomCalendarFeed(user.roomId);
+    const { year } = c.req.valid('query');
+    const events = await getRoomCalendarFeed(user.roomId, year);
     return c.json(events, 200);
   });
 

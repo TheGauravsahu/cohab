@@ -54,6 +54,7 @@ describe('API CORS, health, and OpenAPI docs', () => {
     };
     expect(spec.openapi).toBe('3.1.0');
     expect(spec.paths['/api/v1/auth/login']).toBeDefined();
+    expect(spec.paths['/api/v1/auth/change-password']).toBeDefined();
     expect(spec.paths['/api/v1/rooms/current/expenses']).toBeDefined();
     expect(spec.paths['/api/v1/rooms/current/duties']).toBeDefined();
 

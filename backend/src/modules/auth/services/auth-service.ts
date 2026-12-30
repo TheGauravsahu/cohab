@@ -281,3 +281,81 @@ export async function revokeSession(rawToken: string): Promise<void> {
   const tokenHash = hashSessionToken(rawToken);
   await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash));
 }
+
+export async function changeMemberPassword(input: {
+  readonly roomId: string;
+  readonly memberId: string;
+  readonly actorDisplayName: string;
+  readonly currentPassword: string;
+  readonly newPassword: string;
+}): Promise<{ ok: true }> {
+  const db = requireDb();
+
+  const rows = await db
+    .select({
+      credentialId: memberCredentials.id,
+      passwordHash: memberCredentials.passwordHash,
+    })
+    .from(memberCredentials)
+    .where(
+      and(
+        eq(memberCredentials.roomId, input.roomId),
+        eq(memberCredentials.roomMemberId, input.memberId),
+      ),
+    )
+    .limit(1);
+
+  const credential = rows[0];
+  if (!credential) {
+    throw new AppError({
+      code: 'NOT_FOUND',
+      message: 'Account credentials not found.',
+      httpStatus: 404,
+    });
+  }
+
+  const isCurrentValid = await verifyPassword(input.currentPassword, credential.passwordHash);
+  if (!isCurrentValid) {
+    throw new AppError({
+      code: 'VALIDATION_ERROR',
+      message: 'Your current password is incorrect.',
+      httpStatus: 400,
+    });
+  }
+
+  if (input.currentPassword === input.newPassword) {
+    throw new AppError({
+      code: 'VALIDATION_ERROR',
+      message: 'Choose a new password that differs from your current password.',
+      httpStatus: 400,
+    });
+  }
+
+  const nextHash = await hashPassword(input.newPassword);
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(memberCredentials)
+      .set({
+        passwordHash: nextHash,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(memberCredentials.roomId, input.roomId),
+          eq(memberCredentials.roomMemberId, input.memberId),
+        ),
+      );
+
+    await tx.insert(activityLogs).values({
+      roomId: input.roomId,
+      actorMemberId: input.memberId,
+      actionType: 'PASSWORD_CHANGED',
+      entityType: 'member_credential',
+      entityId: credential.credentialId,
+      summary: `${input.actorDisplayName} updated their password`,
+    });
+  });
+
+  return { ok: true };
+}

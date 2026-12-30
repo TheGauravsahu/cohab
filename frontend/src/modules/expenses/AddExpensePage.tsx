@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Delete } from 'lucide-react';
+import { Check, Delete, StickyNote } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -13,40 +13,26 @@ import {
   ErrorBanner,
   LoadingSkeleton,
 } from '@/shared/components/StateFeedback';
-import type { SplitMethod } from '@/shared/types/domain';
+import { triggerHaptic } from '@/shared/utils/haptics';
 import { formatInrFromPaise, parseRupeesToPaise, splitEquallyPaise } from '@/shared/utils/money';
-
-const CATEGORIES = [
-  'Milk and groceries',
-  'Rent',
-  'Electricity',
-  'Wi-Fi',
-  'Gas',
-  'Water',
-  'Food',
-  'Cleaning supplies',
-  'Entertainment',
-  'Transportation',
-] as const;
-
-const SPLIT_OPTIONS: readonly { readonly id: SplitMethod; readonly label: string }[] = [
-  { id: 'EQUAL', label: 'Equal split' },
-  { id: 'UNEQUAL', label: 'Unequal shares' },
-  { id: 'PERCENTAGE', label: 'Percentage (%)' },
-  { id: 'EXACT', label: 'Exact amount (₹)' },
-];
 
 const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'BACK'] as const;
 
-const AddExpenseSchema = z.object({
-  title: z.string().trim().min(2, 'Enter a short title such as Milk and groceries.'),
+const QuickExpenseSchema = z.object({
   amountText: z.string().trim().refine((val) => parseRupeesToPaise(val) !== null, {
-    message: 'Enter a valid amount in rupees (e.g. 480 or 100.50).',
+    message: 'Enter an amount in rupees (for example 480 or 100.50).',
   }),
-  category: z.string().min(1, 'Select a category.'),
   paidById: z.string().min(1, 'Select who paid.'),
-  participantIds: z.array(z.string()).min(1, 'Select at least one participant.'),
+  note: z.string().trim().max(120, 'Keep notes under 120 characters.'),
 });
+
+interface ConfirmationReceipt {
+  readonly amountPaise: number;
+  readonly payerName: string;
+  readonly note: string;
+  readonly perPersonPaise: number;
+  readonly splitCount: number;
+}
 
 export function AddExpensePage() {
   const navigate = useNavigate();
@@ -63,42 +49,31 @@ export function AddExpensePage() {
     [overviewQuery.data],
   );
 
-  const [title, setTitle] = useState('');
   const [amountText, setAmountText] = useState('');
-  const [category, setCategory] = useState<string>(CATEGORIES[0]);
-  const [paidById, setPaidById] = useState<string>('');
-  const [participantIds, setParticipantIds] = useState<string[]>([]);
-  const [splitMethod, setSplitMethod] = useState<SplitMethod>('EQUAL');
-  const [splitValues, setSplitValues] = useState<Record<string, string>>({});
-  const [notes, setNotes] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [paidById, setPaidById] = useState('');
+  const [note, setNote] = useState('');
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
 
   useEffect(() => {
-    if (members.length > 0) {
-      if (!paidById || !members.some((m) => m.id === paidById)) {
-        setPaidById(members[0]!.id);
-      }
-      if (participantIds.length === 0) {
-        setParticipantIds(members.map((m) => m.id));
-      }
+    if (members.length > 0 && (!paidById || !members.some((m) => m.id === paidById))) {
+      setPaidById(members[0]!.id);
     }
-  }, [members, paidById, participantIds.length]);
+  }, [members, paidById]);
 
-  const createMutation = useMutation({
-    mutationFn: createExpense,
-    onSuccess: () => {
-      toast.success('Expense saved');
-      void queryClient.invalidateQueries({ queryKey: ['expenses-overview'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: ['room-overview'] });
+  useEffect(() => {
+    if (!receipt) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
       void navigate({ to: '/expenses' });
-    },
-    onError: (err) => {
-      toast.error(toUserFacingError(err).message);
-    },
-  });
+    }, 1350);
+    return () => window.clearTimeout(timer);
+  }, [navigate, receipt]);
 
   const parsedPaise = useMemo(() => parseRupeesToPaise(amountText), [amountText]);
+  const participantIds = useMemo(() => members.map((m) => m.id), [members]);
+
   const equalShares = useMemo(() => {
     if (parsedPaise === null || participantIds.length === 0) {
       return [];
@@ -108,7 +83,33 @@ export function AddExpensePage() {
 
   const selectedPayer = members.find((m) => m.id === paidById);
 
+  const createMutation = useMutation({
+    mutationFn: createExpense,
+    onSuccess: (_result, variables) => {
+      triggerHaptic('success');
+      void queryClient.invalidateQueries({ queryKey: ['expenses-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['room-overview'] });
+      const perPerson = splitEquallyPaise(
+        variables.amountPaise,
+        Math.max(1, variables.participantIds.length),
+      )[0] ?? variables.amountPaise;
+      setReceipt({
+        amountPaise: variables.amountPaise,
+        payerName: selectedPayer?.displayName ?? 'Roommate',
+        note: variables.notes ?? variables.title,
+        perPersonPaise: perPerson,
+        splitCount: variables.participantIds.length,
+      });
+    },
+    onError: (err) => {
+      toast.error(toUserFacingError(err).message);
+    },
+  });
+
   const handleKeypadPress = (key: (typeof KEYPAD_KEYS)[number]) => {
+    triggerHaptic('light');
+    setAmountError(null);
     if (key === 'BACK') {
       setAmountText((prev) => (prev.length <= 1 ? '' : prev.slice(0, -1)));
       return;
@@ -137,118 +138,117 @@ export function AddExpensePage() {
     });
   };
 
-  const toggleParticipant = (memberId: string) => {
-    setParticipantIds((prev) =>
-      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId],
-    );
-  };
-
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     createMutation.reset();
 
-    const parsed = AddExpenseSchema.safeParse({
-      title,
+    const parsed = QuickExpenseSchema.safeParse({
       amountText,
-      category,
       paidById,
-      participantIds,
+      note,
     });
 
     if (!parsed.success) {
-      const nextErrors: Record<string, string> = {};
-      for (const issue of parsed.error.issues) {
-        const key = String(issue.path[0] ?? 'form');
-        if (!nextErrors[key]) {
-          nextErrors[key] = issue.message;
-        }
-      }
-      setErrors(nextErrors);
+      setAmountError(parsed.error.issues[0]?.message ?? 'Check amount and try again.');
       return;
     }
 
     const amountPaise = parseRupeesToPaise(parsed.data.amountText);
-    if (amountPaise === null) {
+    if (amountPaise === null || participantIds.length === 0) {
+      setAmountError('Add an amount to split with your room.');
       return;
     }
 
-    let participantSplits: { memberId: string; value?: number }[] | undefined;
-    if (splitMethod !== 'EQUAL') {
-      participantSplits = [];
-      for (const memberId of parsed.data.participantIds) {
-        const rawVal = (splitValues[memberId] ?? '').trim();
-        if (splitMethod === 'EXACT') {
-          const exactPaise = parseRupeesToPaise(rawVal);
-          if (exactPaise === null && rawVal !== '0' && rawVal !== '0.00') {
-            setErrors({ splitValues: 'Enter valid rupee amounts for every selected member.' });
-            return;
-          }
-          participantSplits.push({ memberId, value: exactPaise ?? 0 });
-        } else if (splitMethod === 'PERCENTAGE') {
-          const pct = Number(rawVal);
-          if (!Number.isFinite(pct) || pct < 0) {
-            setErrors({ splitValues: 'Enter valid percentages for every selected member.' });
-            return;
-          }
-          participantSplits.push({ memberId, value: pct });
-        } else {
-          const weight = Number(rawVal);
-          if (!Number.isInteger(weight) || weight < 0) {
-            setErrors({ splitValues: 'Enter whole-number share weights for every selected member.' });
-            return;
-          }
-          participantSplits.push({ memberId, value: weight });
-        }
-      }
+    setAmountError(null);
+    const trimmedNote = parsed.data.note.trim();
+    const expenseTitle = trimmedNote.length >= 2 ? trimmedNote : 'Shared room expense';
 
-      if (splitMethod === 'EXACT') {
-        const sumExact = participantSplits.reduce((acc, s) => acc + (s.value ?? 0), 0);
-        if (sumExact !== amountPaise) {
-          setErrors({ splitValues: 'Exact member amounts must add up to the full bill total.' });
-          return;
-        }
-      }
-      if (splitMethod === 'PERCENTAGE') {
-        const sumPct = participantSplits.reduce((acc, s) => acc + Math.round((s.value ?? 0) * 100), 0);
-        if (sumPct !== 10000) {
-          setErrors({ splitValues: 'Percentages must add up to 100%.' });
-          return;
-        }
-      }
-    }
-
-    setErrors({});
     createMutation.mutate({
-      title: parsed.data.title,
+      title: expenseTitle,
       amountPaise,
-      categoryName: parsed.data.category,
+      categoryName: 'Milk and groceries',
       paidByMemberId: parsed.data.paidById,
-      participantIds: parsed.data.participantIds,
-      participantSplits,
-      splitMethod,
+      participantIds,
+      splitMethod: 'EQUAL',
       occurredAt: new Date().toISOString().slice(0, 10),
-      notes: notes.trim() || undefined,
+      notes: trimmedNote || undefined,
       idempotencyKey: crypto.randomUUID(),
     });
   };
 
   return (
-    <div className="mx-auto max-w-lg space-y-5">
-      <header className="text-center space-y-1">
-        <h1 className="mx-auto text-[var(--text-xl)] font-semibold">Add expense</h1>
-      </header>
+    <>
+      {receipt ? (
+        <div
+          className="gpay-confirm-overlay"
+          role="status"
+          aria-live="polite"
+          aria-label="Expense saved confirmation"
+        >
+          <div className="w-full max-w-sm text-center space-y-6">
+            <div className="mx-auto gpay-check-stage">
+              <span className="gpay-check-ring" aria-hidden="true" />
+              <div className="gpay-check-circle">
+                <svg
+                  className="size-8"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path className="gpay-check-path" d="M5 13l4 4L19 7" />
+                </svg>
+              </div>
+            </div>
 
-      {overviewQuery.isLoading ? <LoadingSkeleton rows={3} /> : null}
+            <div className="space-y-2">
+              <p className="text-[2.25rem] font-bold font-mono-num tracking-[-0.03em] text-[var(--color-ink)]">
+                {formatInrFromPaise(receipt.amountPaise)}
+              </p>
+              <p className="text-[var(--text-md)] font-semibold text-[var(--color-ink)]">
+                Paid by {receipt.payerName}
+              </p>
+              <p className="text-[var(--text-sm)] text-[var(--color-muted)]">
+                {receipt.note}
+              </p>
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-paper-3)] px-3.5 py-1.5 text-[var(--text-xs)] font-medium text-[var(--color-ink-2)] font-mono-num">
+                <Check className="size-3.5 text-[var(--color-green)]" aria-hidden="true" />
+                <span>
+                  {formatInrFromPaise(receipt.perPersonPaise)} each across {receipt.splitCount} roommates
+                </span>
+              </p>
+            </div>
 
-      {overviewQuery.isError ? (
-        <ErrorBanner error={overviewQuery.error} onRetry={() => void overviewQuery.refetch()} />
+            <button
+              type="button"
+              onClick={() => void navigate({ to: '/expenses' })}
+              className="btn btn--primary px-8"
+            >
+              Done
+            </button>
+          </div>
+        </div>
       ) : null}
 
-      {createMutation.isError ? <ErrorBanner error={createMutation.error} /> : null}
+      <div className="mx-auto max-w-md space-y-5">
+        <header className="text-center space-y-1.5">
+          <h1 className="mx-auto text-[var(--text-xl)] font-semibold">Add expense</h1>
+         
+        </header>
 
-      <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {overviewQuery.isLoading ? <LoadingSkeleton rows={3} /> : null}
+
+        {overviewQuery.isError ? (
+          <ErrorBanner error={overviewQuery.error} onRetry={() => void overviewQuery.refetch()} />
+        ) : null}
+
+        {createMutation.isError ? <ErrorBanner error={createMutation.error} /> : null}
+
         {members.length > 0 ? (
-          <section aria-label="Select who paid" className="surface-card p-5 space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="surface-card p-5 space-y-5">
             <div className="flex items-center justify-center gap-3 overflow-x-auto no-scrollbar py-1">
               {members.map((member, index) => {
                 const isSelected = member.id === paidById;
@@ -256,8 +256,11 @@ export function AddExpensePage() {
                   <button
                     key={member.id}
                     type="button"
-                    onClick={() => setPaidById(member.id)}
-                    className="flex flex-col items-center gap-1.5 bg-transparent border-0 p-1 cursor-pointer"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setPaidById(member.id);
+                    }}
+                    className="flex flex-col items-center gap-1.5 bg-transparent border-0 p-1 cursor-pointer tap-press shrink-0"
                     aria-pressed={isSelected}
                   >
                     <AvatarCircle
@@ -280,10 +283,11 @@ export function AddExpensePage() {
               })}
             </div>
 
-            <div className="text-center space-y-1">
+            <div className="text-center space-y-3">
               <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
                 {selectedPayer ? `Paid by @${selectedPayer.username}` : 'Select payer'}
               </p>
+
               <div className="inline-flex items-baseline justify-center">
                 <span className="text-[2.25rem] font-bold font-mono-num text-[var(--color-muted)] mr-0.5">
                   ₹
@@ -294,21 +298,52 @@ export function AddExpensePage() {
                   inputMode="decimal"
                   aria-label="Amount in rupees"
                   value={amountText}
-                  onChange={(e) => setAmountText(e.target.value)}
+                  onChange={(e) => {
+                    setAmountError(null);
+                    setAmountText(e.target.value);
+                  }}
                   placeholder="0"
                   aria-required="true"
-                  aria-invalid={Boolean(errors.amountText)}
+                  aria-invalid={Boolean(amountError)}
                   style={{ width: `${Math.max(2, amountText.length + 0.4)}ch` }}
                   className="amount-hero-input"
                 />
               </div>
-              {errors.amountText ? (
-                <p className="field-helper field-helper--error">{errors.amountText}</p>
-              ) : parsedPaise !== null && participantIds.length > 0 && splitMethod === 'EQUAL' ? (
+
+              <div className="mx-auto max-w-[16.5rem]">
+                <label htmlFor="exp-note" className="sr-only">
+                  Add a note
+                </label>
+                <div className="relative flex items-center">
+                  <StickyNote
+                    className="pointer-events-none size-3.5 text-[var(--color-muted)] absolute left-3.5"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="exp-note"
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Add a note"
+                    maxLength={120}
+                    className="w-full min-h-[38px] rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-3)] pl-9 pr-4 py-1.5 text-center text-[var(--text-xs)] font-medium text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus:outline-none focus:border-[var(--color-focus)]"
+                  />
+                </div>
+              </div>
+
+              {amountError ? (
+                <p className="field-helper field-helper--error">{amountError}</p>
+              ) : parsedPaise !== null && participantIds.length > 0 ? (
                 <p className="text-[var(--text-xs)] text-[var(--color-muted)] font-mono-num">
-                  {formatInrFromPaise(equalShares[0] ?? 0)} per person ({participantIds.length} roommates)
+                  {formatInrFromPaise(equalShares[0] ?? 0)} per person among {participantIds.length}{' '}
+                  {participantIds.length === 1 ? 'roommate' : 'roommates'}
                 </p>
-              ) : null}
+              ) : (
+                <p className="text-[var(--text-xs)] text-[var(--color-muted)]">
+                  Split equally across {participantIds.length}{' '}
+                  {participantIds.length === 1 ? 'roommate' : 'roommates'}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-2 pt-1" role="group" aria-label="Amount keypad">
@@ -324,163 +359,23 @@ export function AddExpensePage() {
                 </button>
               ))}
             </div>
-          </section>
+
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              className="btn btn--primary w-full min-h-[50px]"
+            >
+              {createMutation.isPending ? (
+                <ButtonSpinner label="Saving..." />
+              ) : parsedPaise !== null ? (
+                `Save ${formatInrFromPaise(parsedPaise)}`
+              ) : (
+                'Save expense'
+              )}
+            </button>
+          </form>
         ) : null}
-
-        <section className="surface-card p-5 space-y-4">
-          <div className="space-y-1">
-            <label htmlFor="exp-title" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
-              Expense title
-            </label>
-            <input
-              id="exp-title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Milk and groceries"
-              aria-required="true"
-              aria-invalid={Boolean(errors.title)}
-              aria-describedby="exp-title-help"
-              className="field-input"
-            />
-            <p id="exp-title-help" className={`field-helper ${errors.title ? 'field-helper--error' : ''}`}>
-              {errors.title ?? ''}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <span className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
-              Category
-            </span>
-            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-              {CATEGORIES.map((cat) => {
-                const active = category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    className={`btn btn--compact ${active ? 'btn--primary' : ''}`}
-                  >
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <fieldset className="space-y-2 border-0 p-0 m-0">
-            <legend className="text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
-              Split between
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {members.map((member) => {
-                const checked = participantIds.includes(member.id);
-                return (
-                  <label
-                    key={member.id}
-                    className={`btn btn--compact cursor-pointer ${checked ? 'btn--primary' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleParticipant(member.id)}
-                      className="sr-only"
-                    />
-                    <span>{member.displayName}</span>
-                  </label>
-                );
-              })}
-            </div>
-            <p className={`field-helper ${errors.participantIds ? 'field-helper--error' : ''}`}>
-              {errors.participantIds ?? ''}
-            </p>
-          </fieldset>
-
-          <fieldset className="space-y-2 border-0 p-0 m-0">
-            <legend className="text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
-              Split method
-            </legend>
-            <div className="space-y-2">
-              {SPLIT_OPTIONS.map((opt) => {
-                const active = splitMethod === opt.id;
-                return (
-                  <label
-                    key={opt.id}
-                    className={`list-card px-4 py-3 flex items-center justify-between cursor-pointer ${
-                      active ? 'border-[var(--color-accent)]' : ''
-                    }`}
-                  >
-                    <span className="text-[var(--text-sm)] font-medium text-[var(--color-ink)]">
-                      {opt.label}
-                    </span>
-                    <input
-                      type="radio"
-                      name="splitMethod"
-                      value={opt.id}
-                      checked={active}
-                      onChange={() => setSplitMethod(opt.id)}
-                      className="accent-[var(--color-accent)] size-4"
-                    />
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          {splitMethod !== 'EQUAL' && participantIds.length > 0 ? (
-            <div className="space-y-2 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {members
-                  .filter((m) => participantIds.includes(m.id))
-                  .map((member) => (
-                    <div key={member.id} className="flex items-center justify-between gap-2">
-                      <label htmlFor={`split-${member.id}`} className="text-[var(--text-sm)] truncate">
-                        {member.displayName}
-                      </label>
-                      <input
-                        id={`split-${member.id}`}
-                        type="text"
-                        inputMode="decimal"
-                        value={splitValues[member.id] ?? ''}
-                        onChange={(e) =>
-                          setSplitValues((prev) => ({ ...prev, [member.id]: e.target.value }))
-                        }
-                        placeholder={splitMethod === 'UNEQUAL' ? '1' : '0'}
-                        className="field-input w-28 font-mono-num"
-                      />
-                    </div>
-                  ))}
-              </div>
-              <p className={`field-helper ${errors.splitValues ? 'field-helper--error' : ''}`}>
-                {errors.splitValues ?? ''}
-              </p>
-            </div>
-          ) : null}
-
-          <div className="space-y-1">
-            <label htmlFor="exp-notes" className="block text-[var(--text-xs)] font-semibold text-[var(--color-ink-2)]">
-              Notes (optional)
-            </label>
-            <input
-              id="exp-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional bill note"
-              className="field-input"
-            />
-          </div>
-        </section>
-
-        <button
-          type="submit"
-          disabled={createMutation.isPending || members.length === 0}
-          className="btn btn--primary w-full h-[52px]"
-        >
-          {createMutation.isPending ? <ButtonSpinner label="Saving expense..." /> : 'Save expense'}
-        </button>
-      </form>
-    </div>
+      </div>
+    </>
   );
 }

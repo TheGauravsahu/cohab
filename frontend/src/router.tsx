@@ -10,6 +10,7 @@ import { DashboardPage } from '@/modules/dashboard/DashboardPage';
 import { DutiesPage } from '@/modules/duties/DutiesPage';
 import { AddExpensePage } from '@/modules/expenses/AddExpensePage';
 import { ExpensesPage } from '@/modules/expenses/ExpensesPage';
+import { ProfilePage } from '@/modules/profile/ProfilePage';
 import { RoomPage } from '@/modules/rooms/RoomPage';
 import { AppShell } from '@/shared/components/AppShell';
 
@@ -63,6 +64,12 @@ const roomRoute = createRoute({
   component: RoomPage,
 });
 
+const profileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/profile',
+  component: ProfilePage,
+});
+
 const routeTree = rootRoute.addChildren([
   dashboardRoute,
   authRoute,
@@ -71,6 +78,7 @@ const routeTree = rootRoute.addChildren([
   addExpenseRoute,
   dutiesRoute,
   roomRoute,
+  profileRoute,
 ]);
 
 export const router = createRouter({ routeTree });

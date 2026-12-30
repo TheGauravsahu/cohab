@@ -46,6 +46,13 @@ export const LoginBodySchema = z
   })
   .openapi('LoginRequest');
 
+export const ChangePasswordBodySchema = z
+  .object({
+    currentPassword: z.string().min(6).max(128),
+    newPassword: z.string().min(8).max(128),
+  })
+  .openapi('ChangePasswordRequest');
+
 export const RoomSummarySchema = z
   .object({
     id: z.string().uuid(),

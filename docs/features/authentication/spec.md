@@ -37,6 +37,7 @@ Enable frictionless, secure room-scoped login for Room Heads and Members while g
 - `POST /auth/register-head` — Register Room Head & initial room.
 - `POST /auth/login` — Authenticate with username & password; returns session + room context.
 - `POST /auth/logout` — Terminate session and signal client cache purge.
+- `POST /auth/change-password` — Authenticated member changes own password after verifying current password.
 - `POST /members/:memberId/reset-password` — `ROOM_HEAD` resets member credentials.
 
 ## 9. UI States

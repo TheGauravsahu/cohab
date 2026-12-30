@@ -109,7 +109,7 @@
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.965);
 }
 
 .btn:disabled,
@@ -258,7 +258,8 @@ select.field-input--pill {
 }
 
 .keypad-key:active {
-  transform: scale(0.96);
+  transform: scale(0.92);
+  background-color: var(--color-rule);
 }
 
 .cta-surface {
@@ -302,4 +303,143 @@ select.field-input--pill {
 
 .pb-safe-floating-nav {
   padding-bottom: calc(var(--space-3xl) + env(safe-area-inset-bottom, 0px));
+}
+
+.tap-press {
+  transition: transform var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out);
+}
+
+.tap-press:active {
+  transform: scale(0.97);
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: pageEnter var(--dur-short) var(--ease-out);
+}
+
+@keyframes gpayOverlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gpayCirclePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes gpayRingRipple {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+@keyframes gpayCheckDraw {
+  from {
+    stroke-dashoffset: 48;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.gpay-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-paper);
+  padding: var(--space-lg);
+  animation: gpayOverlayIn var(--dur-short) var(--ease-out) forwards;
+}
+
+.gpay-check-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-3xl);
+  height: var(--space-3xl);
+}
+
+.gpay-check-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-green-soft);
+  animation: gpayRingRipple 900ms var(--ease-out) 150ms both;
+}
+
+.gpay-check-circle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-2xl);
+  height: var(--space-2xl);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-green);
+  color: var(--color-accent-ink);
+  box-shadow: var(--shadow-lift);
+  animation: gpayCirclePop 380ms var(--ease-out) both;
+}
+
+.gpay-check-path {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: gpayCheckDraw 320ms var(--ease-out) 220ms forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .gpay-confirm-overlay,
+  .gpay-check-ring,
+  .gpay-check-circle,
+  .gpay-check-path {
+    animation: none;
+  }
+
+  .gpay-check-path {
+    stroke-dashoffset: 0;
+  }
+
+  .btn:active:not(:disabled),
+  .keypad-key:active,
+  .icon-circle-btn:active:not(:disabled),
+  .tap-press:active {
+    transform: none;
+  }
 }

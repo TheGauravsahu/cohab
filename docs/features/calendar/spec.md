@@ -10,7 +10,7 @@ Provide a unified, mobile-friendly smart room calendar combining scheduled dutie
 ## 3. Functional Requirements
 - Calendar views: Daily, Weekly, Monthly, Yearly, Agenda.
 - Unified timeline aggregating: member & roommate duties, approved swaps, bill deadlines (rent, electricity, Wi-Fi), custom room events, member unavailability (reason hidden), and public holidays/festivals.
-- Dynamic holiday resolution via `HolidayProvider` adapter keyed by year, country (`IN`), and room state, with database/local caching for performance and offline reads.
+- Dynamic holiday resolution via `HolidayProvider` adapter (`date-holidays` library) keyed by year, country (`IN`), and room state, with database/local caching for performance and offline reads.
 
 ## 4. Non-Functional Requirements
 - Never hardcode movable festival dates (Diwali, Holi, Eid, Dussehra, Ganesh Chaturthi, etc.).
